@@ -84,6 +84,10 @@ The implementation agent must provide exact Windows setup and run instructions a
 
 Do not commit uploaded PDFs, model weights, API credentials, virtual environments, or generated indexes to source control.
 
+## Local Git history and handover archive
+
+The implementation agent must maintain a private, local Git repository and create meaningful milestone commits throughout development. It must preserve any repository and user changes already present, must not configure a remote or push/upload anything, and must include the `.git` directory and complete local commit history in the final downloadable project ZIP. Secrets, private PDFs, model weights, caches, and generated runtime data must remain excluded. See the mandatory rules in `AGENT_PROMPT.md`.
+
 ## Acceptance overview
 
 The implementation is complete when the acceptance criteria in [SRS.md](SRS.md) pass, the tests in [TEST_CASES.md](TEST_CASES.md) are runnable, and the limitations are accurately documented.

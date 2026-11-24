@@ -8,6 +8,9 @@ Implement a small vertical slice first, then expand. Inspect the existing reposi
 
 Tasks:
 - Inspect repository structure, Git status, existing code, and project instructions.
+- Check whether the project is already inside a Git repository. Reuse it if present; otherwise run `git init` in the project root.
+- Inspect existing history and preserve all user changes. Do not configure a remote or contact any hosting service.
+- Add/verify `.gitignore` before staging files, then create an initial meaningful checkpoint after reviewing the staged diff.
 - Confirm Windows and Python versions.
 - Verify LM Studio is reachable at `http://127.0.0.1:1234`.
 - Call the OpenAI-compatible models endpoint and record the actual served model ID without assuming it.
@@ -142,6 +145,12 @@ Completion:
 ## Phase 9 — Packaging and handover
 
 Tasks:
+- Create a final meaningful Git checkpoint after tests, documentation, and packaging are verified.
+- Create the downloadable ZIP with the repository's `.git` directory and complete local commit history included.
+- Verify the archive contains `.git` and can expose the commit history when extracted; do not exclude `.git`.
+- Confirm no Git remote is configured and nothing was pushed or uploaded.
+
+Tasks:
 - Add one-command or clearly documented startup instructions for Windows.
 - Add tests and lint/type-check commands.
 - Document LM Studio setup and model discovery.
@@ -152,6 +161,10 @@ Completion:
 - Another user on the same machine can follow the README to start the application.
 - Automated tests pass.
 - Known limitations and future OCR/DOCX/XLSX work are documented.
+
+## Git checkpoint policy
+
+The coding agent must create milestone commits throughout implementation, not only at the end. Expected checkpoints should follow the actual work (project skeleton/configuration; schema/data layer; ingestion/extraction; retrieval and answer logic; API/integrations; UI; testing/fixes; final verified handover). Keep each commit focused, inspect staged diffs, run relevant tests, and use descriptive messages. Never commit secrets, private PDFs, model weights, caches, virtual environments, generated indexes, or unrelated user changes. Never use destructive/history-rewriting Git commands without explicit authorization. See the mandatory detailed rules in `AGENT_PROMPT.md`.
 
 ## Dependency order
 

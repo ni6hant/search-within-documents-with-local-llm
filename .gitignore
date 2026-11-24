@@ -1,0 +1,43 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# User documents and runtime data
+data/pdfs/
+data/uploads/
+data/storage/
+data/indexes/
+*.sqlite
+*.sqlite3
+*.db
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# JavaScript/build outputs
+node_modules/
+dist/
+build/
+coverage/
+
+# Model weights, caches, temporary files
+*.gguf
+*.safetensors
+.cache/
+tmp/
+temp/
+*.log
+.DS_Store
+Thumbs.db

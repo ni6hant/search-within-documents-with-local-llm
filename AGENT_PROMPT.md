@@ -59,7 +59,50 @@ For a PDF with no extractable text, show a clear message that OCR is not include
 
 Citations use 1-based physical PDF page numbers. Do not infer printed page numbers from document content.
 
-## 4. Inspect before editing
+## 4. Mandatory local Git version control and checkpointing
+
+Maintain a local Git repository throughout the entire development process. Git version control is mandatory, not optional.
+
+### Repository initialization and preservation
+1. Before changing files, determine whether the supplied project directory is already inside a Git repository (for example, inspect `git rev-parse --show-toplevel`).
+2. If a repository exists, inspect `git status`, the current branch, recent commit history, and tracked/untracked files before editing. Preserve its history, branch, configuration, and all user changes. Do not reinitialize it. Do not include unrelated files or unrelated pre-existing changes in project commits.
+3. If no repository exists, initialize one in the project root with `git init`.
+4. Keep the repository local and private. Do not add or configure any remote (`origin` or otherwise). Do not connect to GitHub, GitLab, Bitbucket, or another hosting service. Do not log in, authenticate, request credentials, or create an online repository. Never push, publish, upload, or transmit project files or Git history externally.
+
+### Meaningful milestone commits
+Create descriptive, logically grouped commits as meaningful milestones are completed. Adapt the milestones to the actual project; do not create empty or artificial commits just to reach a fixed count. Likely checkpoints for this project are:
+- Initial project structure, supplied specifications, and foundational configuration.
+- Core architecture, database schema, and data layer.
+- PDF ingestion, extraction, chunking, and indexing.
+- Retrieval and grounded-answer business logic.
+- API and LM Studio integration.
+- Frontend and end-to-end workflow.
+- Automated tests, regression fixes, and evaluation.
+- Final verified implementation, operational documentation, and packaging.
+
+Before each commit, inspect the diff and working tree, run relevant tests, and stage only files belonging to that milestone. Use clear messages such as `feat: add page-aware PDF extraction` or `test: cover citation validation`. Never claim a commit succeeded unless Git confirms it. If a commit fails, investigate and report the reason; do not silently skip version control.
+
+### Commit hygiene and safety
+- Create and maintain an appropriate `.gitignore` before adding generated or local-only files.
+- Never commit secrets, credentials, API keys, passwords, private certificates, or sensitive local configuration. Provide safe example configuration files instead.
+- Do not commit uploaded/private source PDFs, model weights, virtual environments, dependency caches, generated indexes, temporary files, build outputs, or other unnecessary binaries unless the user explicitly requires them.
+- Do not commit unrelated pre-existing modifications. If the working tree already contains user changes, leave them untouched and clearly distinguish them from your work.
+- Never run destructive Git commands such as `git reset --hard`, `git clean -fd`, or history-rewriting commands without explicit user authorization. Never overwrite or discard existing user changes.
+- Do not rewrite existing history. Do not amend or squash existing user commits.
+
+### Final ZIP and Git history preservation
+The final downloadable project ZIP must include the project's `.git` directory and complete local commit history so the user can inspect and revisit development milestones. Do not use ZIP exclusions that omit `.git`. Do not flatten the repository into a source-only archive. Include the repository root and its `.git` directory while continuing to exclude files prohibited by `.gitignore` (such as secrets, private PDFs, model weights, caches, and generated runtime data). If an existing repository contains unrelated history or files, preserve the repository on disk but create a clearly scoped project handover archive that does not package unrelated user data; explain any necessary limitation rather than deleting or rewriting history.
+
+### Required Git final report
+At completion, report all of the following based on actual Git output:
+- Whether the local repository was initialized or an existing repository was reused.
+- The number of commits created by this implementation work (distinguish them from pre-existing commits).
+- A concise list of milestone commit hashes and messages.
+- Whether the working tree is clean; if not, identify remaining changes and why they are uncommitted.
+- Confirmation that no remote was configured and nothing was pushed, published, or uploaded.
+- Confirmation that the final ZIP includes `.git` and the local commit history.
+
+## 5. Inspect before editing
 
 Before modifying anything:
 1. Inspect the complete repository tree, README, dependency files, project instructions, Git status, and existing tests.
@@ -72,7 +115,7 @@ Before modifying anything:
 
 If the environment cannot access the user's local LM Studio endpoint, continue with a mockable client and document that live inference verification could not be performed.
 
-## 5. Architecture and implementation guidance
+## 6. Architecture and implementation guidance
 
 Follow `ARCHITECTURE.md`. Prefer the simplest maintainable solution that meets the requirements.
 
@@ -101,7 +144,7 @@ Do not introduce Redis, Celery, PostgreSQL, Docker, Kubernetes, cloud services, 
 - Expose worker count, chunk size, overlap, top-K, timeouts, and context budget in configuration.
 - Measure actual performance rather than promising fixed latency.
 
-## 6. Required behaviour
+## 7. Required behaviour
 
 ### Upload and processing
 - Accept PDFs only.
@@ -169,7 +212,7 @@ Provide:
 - Source excerpt detail view.
 - Basic system status for backend, embedding model, and LM Studio.
 
-## 7. Quality, security, and error handling
+## 8. Quality, security, and error handling
 
 - Bind to loopback only by default.
 - Validate file signature, enforce size limits, and prevent path traversal.
@@ -184,7 +227,7 @@ Provide:
 - Never claim successful indexing if extraction or embedding did not complete.
 - Never claim a test passed unless it was run.
 
-## 8. Testing and verification
+## 9. Testing and verification
 
 Implement tests from `TEST_CASES.md` and add regression tests for defects discovered during development.
 
@@ -218,7 +261,7 @@ Run:
 
 Record answer correctness separately from citation correctness. Record extraction, embedding, retrieval, generation, and end-to-end timing separately. The 50-page/2-minute and 10-second query targets are provisional until measured on this exact machine and model configuration. Do not game the accuracy score by weakening refusal behaviour.
 
-## 9. Development workflow
+## 10. Development workflow
 
 Work autonomously:
 1. Inspect and summarise repository state internally.
@@ -232,7 +275,7 @@ Work autonomously:
 
 Do not delete or overwrite user data, PDFs, existing project work, or unrelated files. Do not run destructive cleanup commands without explicit approval.
 
-## 10. Completion criteria
+## 11. Completion criteria
 
 The work is complete only when:
 - The application can be started using documented Windows instructions.
@@ -249,7 +292,7 @@ The work is complete only when:
 - Any live LM Studio test limitations are stated honestly.
 - OCR, DOCX, XLSX, and other deferred features are clearly labelled as not implemented.
 
-## 11. Final handover report
+## 12. Final handover report
 
 At the end, provide:
 1. Implemented features mapped to SRS requirement IDs.
@@ -261,5 +304,6 @@ At the end, provide:
 7. Performance measurements from the target hardware, if available.
 8. Known bugs, incomplete features, and environment limitations.
 9. Explicit list of deferred features (OCR, DOCX, XLSX, etc.).
+10. Git repository status and checkpoint report required by Section 4, including commit count/messages, working-tree status, no-remote/no-push confirmation, and confirmation that `.git` is present in the final ZIP.
 
 Be precise. Distinguish implemented, tested, manually verified, unverified, and not implemented. Never claim the application is production-ready or fully accurate without evidence.
