@@ -36,7 +36,9 @@ The target environment is the user's Windows laptop:
 - Intel Core i7-14700HX.
 - NVIDIA RTX 4060 Laptop GPU with 8 GB VRAM.
 - 16 GB system RAM.
-- Windows.
+- Windows 10 64-bit.
+- Python 3.15.2 is already installed and available on PATH. Use the existing `python` command; do not use `python3`, do not install another Python version, and do not silently switch interpreters.
+- The user's shell is Windows PowerShell; prefer PowerShell-compatible commands and execute commands as separate lines. Do not chain commands with `&&` (Windows PowerShell 5.1 does not support it), and do not assume Bash, Linux, or WSL.
 - Existing local model `prism-ml/bonsai-27b`, already hosted by LM Studio at `http://127.0.0.1:1234`.
 
 The application must reuse the existing LM Studio process. **Do not download, load, launch, or maintain a second copy of the answer model.** Use the OpenAI-compatible API, normally with base URL `http://127.0.0.1:1234/v1`. Discover the actual model ID from the LM Studio models endpoint or use a documented configuration override. Do not assume the model display name is necessarily the served API ID.
@@ -108,7 +110,7 @@ Before modifying anything:
 1. Inspect the complete repository tree, README, dependency files, project instructions, Git status, and existing tests.
 2. Identify any existing implementation that should be preserved or extended.
 3. Locate the supplied PDF corpus, expected under `data/pdfs` if present. Do not rename or modify source PDFs.
-4. Check the Python and Node versions available.
+4. Verify Windows 10 64-bit. Run `python --version` (must report Python 3.15.2), `python -c "import sys; print(sys.executable)"`, and `where.exe python`. Use this exact interpreter for the project. Check Node versions separately.
 5. Check LM Studio connectivity at `http://127.0.0.1:1234` and query the OpenAI-compatible models endpoint.
 6. Record the actual served model ID and whether the endpoint responds.
 7. Do not change the user's LM Studio model settings or unload the existing model.
@@ -119,8 +121,16 @@ If the environment cannot access the user's local LM Studio endpoint, continue w
 
 Follow `ARCHITECTURE.md`. Prefer the simplest maintainable solution that meets the requirements.
 
+### Windows command and interpreter rules
+- All setup, development, test, and run instructions must target Windows 10 64-bit and Windows PowerShell.
+- Invoke Python as `python` (or the project virtual environment executable `.\.venv\Scripts\python.exe`). Never assume `python3` exists on Windows.
+- Use `python -m pip ...`; do not rely on a standalone `pip` command. Create the environment with `python -m venv .venv`.
+- Do not use `&&` to chain commands. Give each command on its own line. Avoid Bash-only syntax, shell activation assumptions, `source`, `export`, `rm`, `cp`, and `mkdir -p`; use PowerShell equivalents or Python scripts where needed.
+- Verify the interpreter inside the virtual environment with `.\.venv\Scripts\python.exe --version`. It must be Python 3.15.2.
+- Before committing to dependencies, check their declared Python support and attempt installation on Python 3.15.2. If any essential dependency is incompatible, explain the evidence and ask the user before using a different Python version or installing anything else. Do not hide incompatibility by selecting another interpreter.
+
 Recommended direction:
-- Python 3.11 or 3.12 backend.
+- Python 3.15.2 backend, using the already-installed `python` executable on PATH. Validate that every selected dependency supports Python 3.15.2. Do not use `python3`, install another interpreter, or downgrade Python without explicit user approval.
 - FastAPI and Uvicorn.
 - Lightweight React/TypeScript/Vite frontend, unless an existing suitable frontend is already present.
 - PyMuPDF for page-by-page PDF extraction.

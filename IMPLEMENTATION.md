@@ -11,7 +11,11 @@ Tasks:
 - Check whether the project is already inside a Git repository. Reuse it if present; otherwise run `git init` in the project root.
 - Inspect existing history and preserve all user changes. Do not configure a remote or contact any hosting service.
 - Add/verify `.gitignore` before staging files, then create an initial meaningful checkpoint after reviewing the staged diff.
-- Confirm Windows and Python versions.
+- Confirm the OS is Windows 10 64-bit.
+- Run `python --version` and verify it reports Python 3.15.2. Run `python -c "import sys; print(sys.executable)"` to record the exact interpreter path, and `where.exe python` to inspect PATH resolution.
+- Use `python` for all Python commands (for example, `python -m venv .venv` and `.venv\Scripts\python.exe -m pip install -r requirements.txt`). Do not invoke `python3`.
+- Use PowerShell-compatible commands, one command per line. Do not use `&&`; Windows PowerShell 5.1 does not support that chaining operator. Do not use Bash syntax or assume WSL.
+- Test all selected dependencies against Python 3.15.2. If a dependency is incompatible or has no supported wheel, document the exact package/version/error and stop for user approval before changing Python versions or installing another interpreter.
 - Verify LM Studio is reachable at `http://127.0.0.1:1234`.
 - Call the OpenAI-compatible models endpoint and record the actual served model ID without assuming it.
 - Inspect available RAM/VRAM only through ordinary system diagnostics; do not change LM Studio model settings.

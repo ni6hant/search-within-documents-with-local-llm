@@ -45,7 +45,9 @@ Finding precise information across several PDFs is time-consuming. The applicati
 
 ## Target user and environment
 
-- One local user on Windows.
+- One local user on **Windows 10 64-bit**. Treat Windows 10 as the deployment target; do not assume Linux, WSL, or macOS.
+- **Python 3.15.2 is already installed and available on `PATH`**. Use the existing `python` command and verify that it resolves to Python 3.15.2 before creating the virtual environment. Do not default to `python3`, do not install another Python version, and do not silently switch interpreters. If a required dependency does not yet support Python 3.15.2, report the exact incompatibility and ask before proposing another interpreter.
+- Use Windows PowerShell-compatible commands. Run commands as separate lines; do not chain commands with `&&` (which is not supported by Windows PowerShell 5.1). Avoid Bash/Linux command syntax and do not assume WSL is installed.
 - Intel Core i7-14700HX, NVIDIA RTX 4060 Laptop GPU with 8 GB VRAM, 16 GB system RAM.
 - Existing `prism-ml/bonsai-27b` model served by LM Studio at `http://127.0.0.1:1234`.
 - The model is already loaded/offloaded as configured by the user. The application must reuse that server and must not download or launch a second copy of the answer model.
@@ -75,7 +77,7 @@ The actual LM Studio model identifier should be discovered from `GET http://127.
 ## Running the project
 
 The implementation agent must provide exact Windows setup and run instructions after inspecting the repository. At minimum, the finished project should include:
-- a documented Python environment setup,
+- a documented Python 3.15.2 environment setup using the existing `python` command,
 - a configuration example,
 - a command to start the backend and frontend,
 - a health check for the LM Studio connection,

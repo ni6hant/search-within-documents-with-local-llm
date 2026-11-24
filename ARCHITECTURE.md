@@ -8,7 +8,7 @@ Build a local-first, single-user PDF RAG application that reuses the user's exis
 
 | Area | Recommendation | Reason / trade-off |
 |---|---|---|
-| Language | Python 3.11 or 3.12 | Mature PDF, API, ML, and Windows ecosystem; suitable for an I/O- and library-heavy local application. |
+| Language | Python 3.15.2 (already installed on the target machine) | Use the existing `python` executable on PATH. Verify dependency and wheel compatibility with 3.15.2 before selecting libraries; do not silently downgrade or install another interpreter. |
 | Backend | FastAPI + Uvicorn | Typed request/response contracts, async endpoints, local API, and easy health checks. |
 | Frontend | Lightweight React + TypeScript + Vite | Responsive document/chat UI; separate from backend. If repository already has a suitable frontend, preserve it. |
 | PDF text extraction | PyMuPDF (`fitz`) | Fast page-by-page text extraction and physical page metadata. |
@@ -33,7 +33,7 @@ Build a local-first, single-user PDF RAG application that reuses the user's exis
 
 ## 3. Deployment topology
 
-All components run on the same Windows machine. The web UI is served locally and the backend binds to `127.0.0.1` only.
+The deployment target is Windows 10 64-bit. Use Windows PowerShell-compatible setup and run commands. All components run on the same Windows machine. The web UI is served locally and the backend binds to `127.0.0.1` only.
 
 ```mermaid
 flowchart TB

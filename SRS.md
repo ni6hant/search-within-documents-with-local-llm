@@ -18,7 +18,8 @@ A single-user, local Windows application for uploading text-based PDFs, searchin
 ## 3. User profile and environment
 
 - User: one local operator.
-- OS: Windows.
+- OS: Windows 10 64-bit.
+- Python runtime: Python 3.15.2, already installed and available through the `python` command on PATH. The implementation must validate dependency compatibility with this exact runtime; changing Python versions requires user approval.
 - Hardware target: Intel Core i7-14700HX, RTX 4060 Laptop GPU (8 GB VRAM), 16 GB RAM.
 - Answer model: `prism-ml/bonsai-27b`, already hosted by LM Studio at `http://127.0.0.1:1234`.
 - API base URL expected for OpenAI-compatible calls: `http://127.0.0.1:1234/v1`; verify against the installed LM Studio version and provide a configurable override.
