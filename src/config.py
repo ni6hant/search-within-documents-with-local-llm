@@ -1,53 +1,52 @@
-"""Configuration settings for Local PDF Intelligence."""
+"""Typed application configuration for Local PDF Intelligence."""
 
 from pathlib import Path
 from typing import Optional
 
-import pydantic_settings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Settings(pydantic_settings.BaseSettings):
-    """Application configuration with environment variable overrides."""
+class Settings(BaseSettings):
+    """All runtime configuration, overridable via environment variables or .env."""
 
-    # LM Studio connection
     lm_studio_base_url: str = "http://127.0.0.1:1234/v1"
-    lm_studio_model_id: Optional[str] = None  # Auto-discovered from /models endpoint if None
+    lm_studio_model_id: str = "nvidia/nemotron-3-nano-4b"
+    lm_studio_timeout_seconds: float = 120.0
+    lm_studio_max_tokens: int = 768
+    lm_studio_temperature: float = 0.2
 
-    # Storage paths (relative to project root)
     data_dir: Path = Path("data/pdfs")
     db_path: Path = Path("db/local_pdf_intelligence.db")
     logs_dir: Path = Path("logs")
 
-    # Upload limits (bytes)
-    upload_max_file_size_bytes: int = 20 * 1024 * 1024  # 20 MiB
-
-    # Processing limits
+    upload_max_file_size_bytes: int = 20 * 1024 * 1024
     index_worker_count: int = 1
-    embedding_model_name: str = "text-embedding-nomic-embed-text-v1.5"
-    embedding_device: str = "cpu"
-    chunk_size_chars: int = 500
-    chunk_overlap_chars: int = 100
-    retrieval_top_k: int = 5
-    context_budget_tokens: int = 2048
 
-    # Server configuration
+    embedding_model_name: str = "hashed-lexical-v1"
+    embedding_device: str = "cpu"
+    embedding_dimensions: int = 384
+    embedding_batch_size: int = 32
+
+    chunk_size_chars: int = 900
+    chunk_overlap_chars: int = 150
+
+    retrieval_top_k: int = 6
+    context_budget_chars: int = 9000
+    retrieval_min_score: float = 0.0
+
     bind_address: str = "127.0.0.1"
     bind_port: int = 8000
     log_level: str = "INFO"
 
-    model_config = pydantic_settings.BaseSettingsConfig(
+    model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
+        extra="ignore",
     )
 
+    def ensure_directories(self) -> None:
+        for directory in (self.data_dir, self.db_path.parent, self.logs_dir):
+            directory.mkdir(parents=True, exist_ok=True)
 
-def create_db_path() -> Path:
-    """Return the absolute path to the database file."""
-    return Settings().db_path.resolve()
 
-
-def ensure_directories():
-    """Create required directories if they do not exist."""
-    settings = Settings()
-    for directory in [settings.data_dir, settings.db_path.parent, settings.logs_dir]:
-        directory.mkdir(parents=True, exist_ok=True)
+settings = Settings()

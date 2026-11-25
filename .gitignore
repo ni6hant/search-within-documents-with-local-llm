@@ -1,41 +1,38 @@
-# Python virtual environment
+# Python
 .venv/
 __pycache__/
-*.pyc
-
-# IDE and editor files
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# Build outputs
-build/
-dist/
-*.egg-info/
-*.egg
-
-# Test files
+*.py[cod]
 .pytest_cache/
 .coverage
 htmlcov/
+dist/
+build/
+*.egg-info/
 
-# Data - exclude uploaded PDFs, generated indexes, and caches
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# Local runtime data (never commit user PDFs, DBs, logs, or models)
 data/pdfs/*
+!data/pdfs/.gitkeep
 data/generated/
 data/indexes/
-
-# Environment variables (secrets)
-.env
-
-# Logs
+db/
 logs/
-*.log
+*.db
+*.sqlite
+*.sqlite3
 
-# Database backup files
-db/*.sqlite3.backup
+# Environment / secrets
+.env
+*.key
+*.pem
 
-# IDE run configurations
-.vscode/workspaces.json
-.idea/run/
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Handover archives
+*.zip
