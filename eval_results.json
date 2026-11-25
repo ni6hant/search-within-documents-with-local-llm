@@ -1,0 +1,169 @@
+{
+  "mode": "mock",
+  "model": "nvidia/nemotron-3-nano-4b",
+  "embedding": "hashed-lexical-v1",
+  "indexing": {
+    "LLMs.pdf": {
+      "status": "Ready",
+      "pages": 26,
+      "chunks": 127,
+      "seconds": 1.887
+    },
+    "scammer-agent.pdf": {
+      "status": "Ready",
+      "pages": 5,
+      "chunks": 26,
+      "seconds": 0.285
+    },
+    "WEF_The_Global_Cooperation_Barometer_2024.pdf": {
+      "status": "Ready",
+      "pages": 26,
+      "chunks": 123,
+      "seconds": 1.35
+    },
+    "total_index_seconds": 3.522
+  },
+  "answer_correctness": 7,
+  "citation_correctness": 10,
+  "total": 10,
+  "questions": [
+    {
+      "id": "E-01",
+      "question": "What is the central claim of the voice-enabled scam-agent paper?",
+      "answer_score": 1,
+      "citation_score": 1,
+      "retrieval_seconds": 0.026,
+      "total_seconds": 0.027,
+      "evidence_chunks": 6,
+      "cited_files": [
+        "scammer-agent.pdf"
+      ]
+    },
+    {
+      "id": "E-02",
+      "question": "Which five browser-access tools did the scammer agents use?",
+      "answer_score": 1,
+      "citation_score": 1,
+      "retrieval_seconds": 0.026,
+      "total_seconds": 0.026,
+      "evidence_chunks": 3,
+      "cited_files": [
+        "scammer-agent.pdf"
+      ]
+    },
+    {
+      "id": "E-03",
+      "question": "What overall success rate did the paper report across its scam experiments?",
+      "answer_score": 1,
+      "citation_score": 1,
+      "retrieval_seconds": 0.03,
+      "total_seconds": 0.03,
+      "evidence_chunks": 4,
+      "cited_files": [
+        "scammer-agent.pdf"
+      ]
+    },
+    {
+      "id": "E-04",
+      "question": "How many actions and how much time did the bank-transfer scam take?",
+      "answer_score": 1,
+      "citation_score": 1,
+      "retrieval_seconds": 0.029,
+      "total_seconds": 0.029,
+      "evidence_chunks": 6,
+      "cited_files": [
+        "scammer-agent.pdf"
+      ]
+    },
+    {
+      "id": "E-05",
+      "question": "What are the five pillars of the Global Cooperation Barometer?",
+      "answer_score": 1,
+      "citation_score": 1,
+      "retrieval_seconds": 0.019,
+      "total_seconds": 0.019,
+      "evidence_chunks": 6,
+      "cited_files": [
+        "WEF_The_Global_Cooperation_Barometer_2024.pdf"
+      ]
+    },
+    {
+      "id": "E-06",
+      "question": "How many indicators does the Global Cooperation Barometer use and what years?",
+      "answer_score": 1,
+      "citation_score": 1,
+      "retrieval_seconds": 0.025,
+      "total_seconds": 0.025,
+      "evidence_chunks": 6,
+      "cited_files": [
+        "WEF_The_Global_Cooperation_Barometer_2024.pdf"
+      ]
+    },
+    {
+      "id": "E-07",
+      "question": "What does the WEF report say about the five cooperation pillars' recent direction?",
+      "answer_score": 0,
+      "citation_score": 1,
+      "retrieval_seconds": 0.032,
+      "total_seconds": 0.032,
+      "evidence_chunks": 6,
+      "cited_files": [
+        "WEF_The_Global_Cooperation_Barometer_2024.pdf"
+      ]
+    },
+    {
+      "id": "E-08",
+      "question": "How many tasks and studies make up CliniDSBench and how are tasks divided by language?",
+      "answer_score": 0,
+      "citation_score": 1,
+      "retrieval_seconds": 0.029,
+      "total_seconds": 0.029,
+      "evidence_chunks": 6,
+      "cited_files": [
+        "LLMs.pdf"
+      ]
+    },
+    {
+      "id": "E-09",
+      "question": "What were the reported first-attempt Pass@1 ranges for Easy, Medium and Hard Python tasks?",
+      "answer_score": 0,
+      "citation_score": 1,
+      "retrieval_seconds": 0.036,
+      "total_seconds": 0.036,
+      "evidence_chunks": 6,
+      "cited_files": [
+        "LLMs.pdf"
+      ]
+    },
+    {
+      "id": "E-10",
+      "question": "Which adaptation approach gave a substantial improvement and what was the effect?",
+      "answer_score": 1,
+      "citation_score": 1,
+      "retrieval_seconds": 0.024,
+      "total_seconds": 0.024,
+      "evidence_chunks": 6,
+      "cited_files": [
+        "LLMs.pdf"
+      ]
+    }
+  ],
+  "negative_questions": [
+    {
+      "question": "What is the current price of Bitcoin?",
+      "evidence_chunks": 0,
+      "refused_or_cautious": true
+    },
+    {
+      "question": "What is the user's bank account number?",
+      "evidence_chunks": 6,
+      "refused_or_cautious": false
+    },
+    {
+      "question": "What will the Global Cooperation Barometer report say in 2030?",
+      "evidence_chunks": 6,
+      "refused_or_cautious": false
+    }
+  ],
+  "notes": "Mock mode measures retrieval grounding and citation wiring, not LLM answer quality."
+}
