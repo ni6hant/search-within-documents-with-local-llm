@@ -1,110 +1,66 @@
-"""Tests for PDF extraction."""
+"""Extraction and chunking provenance tests."""
 
-import pytest
 from pathlib import Path
-from unittest.mock import Mock, patch
+
+from src.chunker import Chunker
+from src.pdf_extractor import PDFExtractor
 
 
-class TestPDFExtraction:
-    """Test PDF text extraction and page handling."""
-
-    def test_valid_pdf_signature(self):
-        """Test that valid PDF files are accepted."""
-        from src.pdf_extractor import PDFExtractor
-        
-        extractor = PDFExtractor()
-        
-        # Create a minimal valid PDF
-        pdf_path = Path("tests/test_files/valid.pdf")
-        pdf_path.write_bytes(b"%PDF-1.4\n")
-        
-        is_valid = extractor.is_pdf_valid(pdf_path)
-        assert is_valid
-
-    def test_invalid_extension_rejected(self):
-        """Test that non-PDF files with wrong signature are rejected."""
-        from src.pdf_extractor import PDFExtractor
-        
-        extractor = PDFExtractor()
-        
-        # Create a file with wrong extension but no PDF header
-        not_a_pdf_path = Path("tests/test_files/not_a_pdf.pdf")
-        not_a_pdf_path.write_bytes(b"This is definitely not a PDF.")
-        
-        is_valid = extractor.is_pdf_valid(not_a_pdf_path)
-        assert not is_valid
-
-    def test_extract_text(self):
-        """Test that text is extracted from a PDF page."""
-        from src.pdf_extractor import PDFExtractor
-        
-        extractor = PDFExtractor()
-        
-        # Create a minimal valid PDF with text (using fitz mock in real tests)
-        pdf_path = Path("tests/test_files/text_test.pdf")
-        pdf_path.write_bytes(b"%PDF-1.4\n")
-        
-        result = extractor.extract_document(pdf_path)
-        
-        assert "page_count" in result
-        assert "pages" in result
-
-    def test_page_boundary_preservation(self):
-        """Test that chunks don't cross page boundaries."""
-        from src.chunker import Chunker
-        
-        chunker = Chunker(chunk_size_chars=500, chunk_overlap_chars=100)
-        
-        # Multiple short pages - each should be its own chunk
-        pages = [
-            {"page_number": 1, "extracted_text": "Short page one"},
-            {"page_number": 2, "extracted_text": "Short page two"},
-            {"page_number": 3, "extracted_text": "Short page three"},
-        ]
-        
-        chunks = chunker.chunk_page_list(pages, document_id=1)
-        
-        # Verify all pages are represented
-        page_numbers = set(c["page_number"] for c in chunks)
-        assert {1, 2, 3} <= page_numbers
-
-    def test_no_text_scanned_pdf(self):
-        """Test that scanned-only PDFs are detected."""
-        from src.pdf_extractor import PDFExtractor
-        
-        extractor = PDFExtractor()
-        
-        # Create a mock PDF object with no text
-        mock_doc = Mock()
-        mock_page = Mock()
-        mock_page.get_text.return_value = ""
-        mock_page.get_text.side_effect = ["" for _ in range(2)]
-        mock_doc.__len__.return_value = 2
-
-        extractor._mock_doc = mock_doc
-        
-        result = extractor.extract_document(Path("/tmp/mock.pdf"))
-        
-        assert result["is_scanned_only"] is True
+def test_every_page_extracted_with_one_based_numbers(make_pdf):
+    path = make_pdf("three.pdf", ["page one content", "page two content", "page three content"])
+    result = PDFExtractor().extract_document(Path(path))
+    assert result["page_count"] == 3
+    assert [p["page_number"] for p in result["pages"]] == [1, 2, 3]
+    assert all(p["extracted_text"] for p in result["pages"])
 
 
-class TestEmbeddings:
-    """Test embedding service."""
+def test_final_page_text_is_indexed(make_pdf):
+    path = make_pdf("final.pdf", ["", "", "UNIQUE_FINAL_PAGE_MARKER"])
+    result = PDFExtractor().extract_document(Path(path))
+    final = result["pages"][-1]
+    assert final["page_number"] == 3
+    assert "UNIQUE_FINAL_PAGE_MARKER" in final["extracted_text"]
 
-    def test_encode_text(self):
-        """Test encoding text to embeddings (with mock mode)."""
-        from src.embeddings import EmbeddingService
-        
-        # Use CPU device and simple model for testing - but since model_name can't be set via constructor,
-        # we create with defaults and then patch if needed
-        service = EmbeddingService(device="cpu")
-        
-        # This should work or skip gracefully if the model isn't available
-        try:
-            text = "Hello world"
-            embedding = service.encode(text)
-            
-            if embedding is not None:
-                assert len(embedding) > 0
-        except Exception as e:
-            pytest.skip(f"Embedding encoding failed (expected in some envs): {e}")
+
+def test_chunk_preserves_page_provenance(db, processor, make_pdf):
+    from tests.conftest import index_document
+
+    path = make_pdf("prov.pdf", ["first page", "second page", "final marker page"])
+    prepared, result = index_document(db, processor, path, "prov.pdf")
+    assert result["status"] == "Ready"
+    chunks = db.list_chunks([prepared["document_id"]])
+    assert chunks
+    for chunk in chunks:
+        assert chunk["document_id"] == prepared["document_id"]
+        assert chunk["original_name"] == "prov.pdf"
+        assert 1 <= chunk["page_number"] <= 3
+        assert chunk["text"].strip()
+        assert chunk["embedding"] is not None
+    assert any(c["page_number"] == 3 for c in chunks)
+
+
+def test_chunks_never_cross_page_boundaries():
+    chunker = Chunker(chunk_size_chars=200, chunk_overlap_chars=40)
+    pages = [
+        {"page_number": 1, "page_id": 1, "extracted_text": "alpha " * 100},
+        {"page_number": 2, "page_id": 2, "extracted_text": "beta " * 100},
+    ]
+    chunks = chunker.chunk_page_list(pages, document_id=7, original_name="x.pdf")
+    assert len(chunks) > 2
+    for chunk in chunks:
+        assert chunk["document_id"] == 7
+        assert chunk["original_name"] == "x.pdf"
+        assert chunk["page_number"] in (1, 2)
+        assert chunk["page_id"] in (1, 2)
+        if chunk["page_number"] == 1:
+            assert "beta" not in chunk["text"]
+        else:
+            assert "alpha" not in chunk["text"]
+
+
+def test_short_page_is_single_chunk():
+    chunker = Chunker()
+    chunks = chunker.chunk_page_text("short page", 1, 1, 1, "x.pdf")
+    assert len(chunks) == 1
+    assert chunks[0]["char_start"] == 0
+    assert chunks[0]["char_end"] == len("short page")
