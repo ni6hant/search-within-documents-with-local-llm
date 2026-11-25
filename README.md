@@ -4,92 +4,131 @@ A single-user, local-first Retrieval-Augmented Generation (RAG) application for 
 
 ## Project status
 
-This package specifies the **initial PDF-only release**. It is designed for one Windows laptop and uses an existing LM Studio server for answer generation. OCR, DOCX, XLSX, cloud deployment, authentication, and multi-user support are explicitly deferred.
+Initial PDF-only release. Designed for one Windows laptop and reuses an existing LM Studio server for answer generation. OCR, DOCX, XLSX, cloud deployment, authentication, and multi-user support are explicitly deferred.
 
 ## Problem
 
-Finding precise information across several PDFs is time-consuming. The application should extract and index PDF text, retrieve relevant passages for a question, and use a local LLM to produce a concise answer with verifiable document and page references.
+Finding precise information across several PDFs is time-consuming. The application extracts and indexes PDF text page by page, retrieves relevant passages for a question, and uses the locally hosted LLM to produce a concise answer with verifiable document and physical-page references.
 
-## Objectives
+## Features
 
-- Upload multiple PDF files and process them without blocking the user interface.
-- Persist original files, extracted text, chunks, embeddings, and document metadata across restarts.
-- Search across all ready documents, with the option to restrict a query to selected documents.
-- Answer questions using retrieved passages and the configured local LLM.
-- Show the source document name and physical PDF page number for each cited passage.
-- Decline to answer when retrieved evidence is insufficient.
-- Delete a document and all derived data so it cannot appear in future retrieval.
-- Run on the user's current Windows laptop without requiring cloud services.
+- PDF-only multi-file upload (up to 50 per batch), each file independently validated and reported.
+- Configurable per-file size limit (20 MiB default), magic-byte/parseability checks, duplicate detection by SHA-256.
+- Background indexing with bounded concurrency; documents move `Processing` → `Ready`/`Failed`.
+- Page-aware chunking; every chunk carries document ID, original filename, physical page number and offsets.
+- Hybrid retrieval: SQLite FTS5 lexical search plus cosine similarity over local vectors, fused by reciprocal-rank fusion.
+- Grounded answers: evidence-only prompts, opaque source IDs, strict citation-ID validation, and citations rendered from backend metadata.
+- Insufficient-evidence refusal: **"I could not find this in your documents."**
+- Persistent documents, indexes, and chat history in SQLite; deletion removes all derived data.
+- React/TypeScript UI with document library, chat, clickable citation detail panel, and service status.
 
-## Initial scope
+## Explicitly deferred
 
-### Included
-- PDF upload and validation.
-- Multiple-file selection; target at least 10 files per upload batch.
-- Configurable per-file size limit, initially 20 MiB.
-- Background processing and document status (`Processing`, `Ready`, `Failed`).
-- Text extraction from text-based PDFs, including the final page.
-- Page-aware chunking, embeddings, hybrid lexical/semantic retrieval.
-- Local LLM answer generation through LM Studio's OpenAI-compatible API.
-- Document-name and physical-page citations.
-- Persistent document library and chat history.
-- Document deletion, graceful error handling, logs, and automated tests.
-
-### Explicitly deferred
-- OCR and scanned-PDF support. Scanned pages with no extractable text must be reported clearly as unsupported in this release, not silently indexed as empty.
+- OCR and scanned-PDF extraction. Scanned pages with no text are reported as unsupported, never silently indexed.
 - DOCX and XLSX.
-- Roman-numeral/printed page-label interpretation. Citations use physical PDF page positions (1-based).
-- Image, diagram, handwriting, and complex visual-table understanding.
-- Multi-user access, authentication, cloud hosting, remote access, and collaboration.
-- Automatic mathematical analysis over tables. Extracted table text may be searchable, but computed spreadsheet-like analysis is out of scope.
+- Printed/roman-numeral page-label interpretation. Citations use 1-based physical PDF page numbers.
+- Image, chart, handwriting, and complex visual-table understanding.
+- Multi-user access, authentication, cloud hosting, remote access, collaboration.
+- Automatic mathematical analysis over extracted tables.
 
-## Target user and environment
+## Environment
 
-- One local user on **Windows 10 64-bit**. Treat Windows 10 as the deployment target; do not assume Linux, WSL, or macOS.
-- **Python 3.15.2 is already installed and available on `PATH`**. Use the existing `python` command and verify that it resolves to Python 3.15.2 before creating the virtual environment. Do not default to `python3`, do not install another Python version, and do not silently switch interpreters. If a required dependency does not yet support Python 3.15.2, report the exact incompatibility and ask before proposing another interpreter.
-- Use Windows PowerShell-compatible commands. Run commands as separate lines; do not chain commands with `&&` (which is not supported by Windows PowerShell 5.1). Avoid Bash/Linux command syntax and do not assume WSL is installed.
-- Intel Core i7-14700HX, NVIDIA RTX 4060 Laptop GPU with 8 GB VRAM, 16 GB system RAM.
-- Existing `prism-ml/bonsai-27b` model served by LM Studio at `http://127.0.0.1:1234`.
-- The model is already loaded/offloaded as configured by the user. The application must reuse that server and must not download or launch a second copy of the answer model.
+- Windows 10 64-bit; Python 3.15.2 on `PATH` (verified).
+- Answer model: `nvidia/nemotron-3-nano-4b`, served by the user's existing LM Studio at `http://127.0.0.1:1234/v1`.
+- The app never launches, downloads, or maintains a second answer model.
+- Backend binds to `127.0.0.1` only. No external services receive document content.
 
-The actual LM Studio model identifier should be discovered from `GET http://127.0.0.1:1234/v1/models` or configured by the user. Do not assume the display name is the API model ID.
+## Setup (Windows PowerShell)
 
-## High-level architecture
+Run each command on its own line. Do not use `&&` in PowerShell 5.1.
 
-1. A local browser UI sends uploads and chat requests to a local backend.
-2. The backend validates and stores PDFs, then schedules background extraction and indexing.
-3. A PDF processor extracts text page by page and preserves physical page metadata.
-4. A chunker creates overlapping, page-aware passages. An embedding model runs locally on CPU by default to avoid competing with the already-loaded LLM for VRAM.
-5. SQLite stores document metadata, page text, chunks, embeddings, chat sessions, and messages. SQLite FTS5 provides lexical retrieval; vector similarity provides semantic retrieval.
-6. The retriever combines lexical and semantic candidates, then assembles a bounded evidence context.
-7. The answer service calls the existing LM Studio chat-completions endpoint and requires citations to refer only to supplied evidence.
-8. The UI renders the answer with clickable source references that reveal the cited excerpt and page.
+```powershell
+python --version
+python -m venv .venv
+.\.venv\Scripts\python.exe --version
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+copy .env.example .env
+```
 
-## Key design principles
+Keep a terminal with LM Studio running and the `nvidia/nemotron-3-nano-4b` model loaded. The application reuses that server; if it is offline, uploads/indexing still work and answers return a retryable service error.
 
-- Local-first: no document content is sent to an external service.
-- Evidence before generation: the LLM receives retrieved excerpts with stable source IDs and page metadata.
-- Citations are application-controlled metadata, not model-invented strings.
-- Bounded resource use: background work, limited worker concurrency, upload limits, and one-at-a-time LLM requests by default.
-- Honest limitations: no OCR in this release; no unsupported claims of accuracy or speed.
-- Replaceable components: PDF extraction, embeddings, retrieval, and LLM access are isolated behind interfaces.
+## Start the application
 
-## Running the project
+Backend (terminal 1):
 
-The implementation agent must provide exact Windows setup and run instructions after inspecting the repository. At minimum, the finished project should include:
-- a documented Python 3.15.2 environment setup using the existing `python` command,
-- a configuration example,
-- a command to start the backend and frontend,
-- a health check for the LM Studio connection,
-- a test command,
-- and troubleshooting instructions.
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn src.main:app --host 127.0.0.1 --port 8000
+```
 
-Do not commit uploaded PDFs, model weights, API credentials, virtual environments, or generated indexes to source control.
+Frontend (terminal 2, optional development server):
 
-## Local Git history and handover archive
+```powershell
+cd frontend
+npm install
+npm run dev
+```
 
-The implementation agent must maintain a private, local Git repository and create meaningful milestone commits throughout development. It must preserve any repository and user changes already present, must not configure a remote or push/upload anything, and must include the `.git` directory and complete local commit history in the final downloadable project ZIP. Secrets, private PDFs, model weights, caches, and generated runtime data must remain excluded. See the mandatory rules in `AGENT_PROMPT.md`.
+Open `http://localhost:5173` for the Vite dev UI, or `http://127.0.0.1:8000/ui` for the built UI served by FastAPI. Build the bundled UI with:
 
-## Acceptance overview
+```powershell
+cd frontend
+npm run build
+```
 
-The implementation is complete when the acceptance criteria in [SRS.md](SRS.md) pass, the tests in [TEST_CASES.md](TEST_CASES.md) are runnable, and the limitations are accurately documented.
+Health and diagnostics:
+
+```powershell
+python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/api/status').read().decode())"
+```
+
+## Configuration
+
+Copy `.env.example` to `.env` and adjust. Key values:
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `LM_STUDIO_BASE_URL` | `http://127.0.0.1:1234/v1` | OpenAI-compatible LM Studio endpoint (loopback enforced) |
+| `LM_STUDIO_MODEL_ID` | `nvidia/nemotron-3-nano-4b` | Served model ID |
+| `UPLOAD_MAX_FILE_SIZE_BYTES` | `20971520` | Per-file limit (20 MiB) |
+| `INDEX_WORKER_COUNT` | `1` | Bounded background indexing threads |
+| `CHUNK_SIZE_CHARS` / `CHUNK_OVERLAP_CHARS` | `900` / `150` | Page-local chunking |
+| `RETRIEVAL_TOP_K` / `CONTEXT_BUDGET_CHARS` | `6` / `9000` | Evidence bounding |
+| `EMBEDDING_MODEL_NAME` | `hashed-lexical-v1` | Offline deterministic fallback embedder |
+| `BIND_ADDRESS` / `BIND_PORT` | `127.0.0.1` / `8000` | Loopback-only server |
+
+### Embedding model note
+
+No neural embedding package was installable in the offline environment. The default `hashed-lexical-v1` embedder is a deterministic, normalized feature-hashing vector computed locally on CPU. It is **not** a neural/semantic model. To use a neural model, install `fastembed` and set `EMBEDDING_MODEL_NAME` to a supported model name; the service will load it automatically and fall back with a warning if unavailable. `/api/status` reports whether the active embedder is neural.
+
+## Tests and evaluation
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/ -q
+.\.venv\Scripts\python.exe tools\evaluate.py
+.\.venv\Scripts\python.exe tools\smoke_lm_studio.py
+```
+
+`tools/evaluate.py --live` runs the same seed questions through the configured LM Studio endpoint. Without `--live` it uses a deterministic grounded mock, which measures retrieval and citation wiring, not LLM answer quality.
+
+## Data, backups, and reset
+
+- Uploaded PDFs: `data/pdfs/` (generated storage names; originals are never modified).
+- Database: `db/local_pdf_intelligence.db` (SQLite with WAL; foreign keys enabled).
+- Logs: console output; detailed document content is not logged.
+- Backup: stop the backend, then copy `db/local_pdf_intelligence.db` and `data/pdfs/`.
+- Reset: stop the backend, delete the DB files and generated PDFs in `data/pdfs/`. Do not delete the supplied corpus files (`LLMs.pdf`, `scammer-agent.pdf`, `WEF_The_Global_Cooperation_Barometer_2024.pdf`).
+
+## Verification results (this machine, 2026-11-25)
+
+- `pytest tests/ -q`: **41 passed**.
+- Frontend `npm run build` (tsc + Vite): **passed**.
+- Backend startup on `127.0.0.1:8000`: `/api/status` and `/ui` both **200 OK**.
+- Seed evaluation (mock mode): answer correctness **7/10**, citation correctness **10/10**. See `eval_results.json` for per-question scores and timings.
+- Indexing (3 supplied PDFs, 57 pages, 276 chunks): **3.5 s total**.
+- Live LM Studio smoke test: **not performed** — endpoint refused connections during verification. The model `nvidia/nemotron-3-nano-4b` was previously observed via `/v1/models`. Re-run `tools/smoke_lm_studio.py` once LM Studio is running.
+
+Known limitations: neural embeddings were unavailable offline; N-02/N-03 negative questions retrieve topically related passages and depend on the live model's instruction-following to refuse; table extraction uses PyMuPDF's `find_tables()` with a layout text fallback.
+
+## Git and handover
+
+The repository is local and private. It has no remote and nothing was pushed or uploaded. The handover ZIP includes `.git` and the complete local commit history; generated data, virtual environments, and node modules are excluded.
