@@ -1,139 +1,130 @@
-"""PDF text extraction using PyMuPDF."""
+"""Page-aware PDF text extraction using PyMuPDF."""
 
 import logging
 from pathlib import Path
-from typing import Optional
+from typing import Any
 
-import fitz  # PyMuPDF
-
+import pymupdf as fitz
 
 logger = logging.getLogger(__name__)
 
+EXTRACTOR_VERSION = "pymupdf-page-v1"
+
 
 class PDFExtractor:
-    """Extracts text from PDF files page by page, preserving physical page numbers."""
+    """Extract text page by page with 1-based physical page provenance."""
 
-    def __init__(self):
-        pass
-
-    def extract_document(
-        self, pdf_path: Path
-    ) -> dict:
-        """
-        Extract all pages from a PDF.
-
-        Returns:
-            dict with:
-                - 'page_count': total number of pages
-                - 'pages': list of page dicts with page_number (1-based), text, status, error_message
-                - 'is_scanned_only': True if no extractable text found anywhere
-        """
-        page_results = []
-
+    def is_pdf_valid(self, path: Path) -> bool:
         try:
-            doc = fitz.open(str(pdf_path))
-        except Exception as e:
-            return {
-                "page_count": 0,
-                "pages": [],
-                "is_scanned_only": True,
-                "error_message": f"Cannot open PDF: {e}",
-            }
-
-        total_pages = len(doc)
-        if total_pages == 0:
-            doc.close()
-            return {
-                "page_count": 0,
-                "pages": [],
-                "is_scanned_only": True,
-                "error_message": "PDF contains no pages",
-            }
-
-        has_text = False
-        page_results.append({"page_number": 1, "extracted_text": None, "extraction_status": "Failed", "error_message": f"Expected {total_pages} pages but got 0"})
-
-        for i in range(total_pages):
-            try:
-                page = doc[i]
-                # Try to extract text from the page
-                page_text = page.get_text()
-                if not page_text or not page_text.strip():
-                    page_text = None
-                    has_text = False
-                    page_results.append({
-                        "page_number": i + 1,
-                        "extracted_text": None,
-                        "extraction_status": "No text found",
-                        "error_message": f"No extractable text on page {i+1}",
-                    })
-                else:
-                    has_text = True
-                    # Strip and check for meaningful content
-                    cleaned = page_text.strip()
-                    if len(cleaned) < 50:
-                        page_results.append({
-                            "page_number": i + 1,
-                            "extracted_text": cleaned,
-                            "extraction_status": "Minimal text",
-                            "error_message": None,
-                        })
-                    else:
-                        page_results.append({
-                            "page_number": i + 1,
-                            "extracted_text": cleaned,
-                            "extraction_status": "Success",
-                            "error_message": None,
-                        })
-
-                # Check for table structures (optional, library-dependent)
-                tables = self._detect_tables(page)
-
-            except Exception as e:
-                page_results.append({
-                    "page_number": i + 1,
-                    "extracted_text": None,
-                    "extraction_status": "Failed",
-                    "error_message": f"Error extracting page {i+1}: {e}",
-                })
-
-        doc.close()
-
-        is_scanned_only = not has_text and len(page_results) > 0
-
-        return {
-            "page_count": total_pages,
-            "pages": page_results,
-            "is_scanned_only": is_scanned_only,
-        }
-
-    def _detect_tables(self, page) -> Optional[list]:
-        """Detect table structures in a PDF page. Returns table data or None if detection is unreliable."""
-        try:
-            tables = page.get_text("table")
-            if tables and len(tables.strip()) > 0:
-                return [tables]
-        except Exception as e:
-            logger.debug(f"Table detection failed on page: {e}")
-        return None
-
-    def is_pdf_valid(self, file_path: Path) -> bool:
-        """Check if a file has valid PDF signature (magic bytes)."""
-        try:
-            with open(file_path, "rb") as f:
-                header = f.read(4)
-                # PDF files start with %PDF-
-                return header == b"%PDF" or header.startswith(b"%" and b"PDF".decode() in header.decode(errors="ignore"))
-        except Exception:
+            with open(path, "rb") as handle:
+                return handle.read(5).startswith(b"%PDF-")
+        except OSError:
             return False
 
-    def get_page_count(self, file_path: Path) -> int:
-        """Return the number of pages in a PDF without extracting text."""
+    def get_page_count(self, path: Path) -> int:
         try:
-            doc = fitz.open(str(file_path))
-            count = len(doc)
-            doc.close()
-            return count
-        except Exception as e:
-            logger.error(f"Could not read page count for {file_path}: {e}")
+            with fitz.open(str(path)) as doc:
+                return doc.page_count
+        except Exception as exc:
+            logger.warning("Could not read page count: %s", type(exc).__name__)
             return 0
+
+    def extract_document(self, path: Path) -> dict[str, Any]:
+        result: dict[str, Any] = {
+            "page_count": 0,
+            "pages": [],
+            "is_encrypted": False,
+            "is_scanned_only": False,
+            "error_message": None,
+        }
+        try:
+            doc = fitz.open(str(path))
+        except Exception as exc:
+            result["error_message"] = f"Cannot open PDF: {exc.__class__.__name__}: {exc}"
+            return result
+
+        with doc:
+            if doc.needs_pass or doc.is_encrypted:
+                result["is_encrypted"] = True
+                result["error_message"] = "PDF is encrypted or password protected"
+                return result
+
+            total = doc.page_count
+            result["page_count"] = total
+            if total == 0:
+                result["error_message"] = "PDF contains no pages"
+                result["is_scanned_only"] = True
+                return result
+
+            pages: list[dict[str, Any]] = []
+            for index in range(total):
+                page_number = index + 1
+                try:
+                    page = doc.load_page(index)
+                    text = page.get_text("text") or ""
+                    text = self._normalize(text)
+                    table_text = self._extract_tables(page)
+                    if table_text:
+                        text = f"{text}\n{table_text}".strip() if text else table_text
+
+                    status = "Success" if len(text) >= 20 else ("Minimal text" if text else "No text found")
+                    error = None if text else "No extractable text (OCR is not available in this release)"
+                    pages.append({
+                        "page_number": page_number,
+                        "extracted_text": text or None,
+                        "extraction_status": status,
+                        "error_message": error,
+                        "char_count": len(text),
+                    })
+                except Exception as exc:
+                    pages.append({
+                        "page_number": page_number,
+                        "extracted_text": None,
+                        "extraction_status": "Failed",
+                        "error_message": f"Page extraction failed: {exc.__class__.__name__}: {exc}",
+                        "char_count": 0,
+                    })
+
+            result["pages"] = pages
+            result["is_scanned_only"] = not any(
+                p["extracted_text"] for p in pages
+            )
+        return result
+
+    @staticmethod
+    def _normalize(text: str) -> str:
+        lines = [line.rstrip() for line in text.splitlines()]
+        cleaned: list[str] = []
+        previous_blank = False
+        for line in lines:
+            if not line.strip():
+                if not previous_blank and cleaned:
+                    cleaned.append("")
+                previous_blank = True
+            else:
+                cleaned.append(line)
+                previous_blank = False
+        return "\n".join(cleaned).strip()
+
+    def _extract_tables(self, page: fitz.Page) -> str:
+        try:
+            finder = page.find_tables()
+            tables = finder.tables
+        except Exception as exc:
+            logger.debug("Table detection unavailable on page: %s", type(exc).__name__)
+            return ""
+
+        parts: list[str] = []
+        for table in tables:
+            try:
+                rows = table.extract()
+            except Exception:
+                continue
+            if not rows:
+                continue
+            parts.append("[TABLE]")
+            for row in rows:
+                cells = [str(cell).replace("\n", " ") if cell is not None else "" for cell in row]
+                parts.append(" | ".join(cells))
+            parts.append("[/TABLE]")
+        return "\n".join(parts)

@@ -1,128 +1,101 @@
-"""Page-aware chunking for PDF text."""
+"""Page-aware chunking that never crosses physical page boundaries."""
 
 import logging
-from typing import List, Optional
+import re
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 
 class Chunker:
-    """
-    Splits extracted page text into overlapping chunks without crossing page boundaries.
+    """Split each page into overlapping, provenance-preserving chunks."""
 
-    By default, each page is a single chunk to preserve source provenance.
-    For very long pages, the text can be split further with configurable overlap.
-    """
-
-    def __init__(self, chunk_size_chars: int = 500, chunk_overlap_chars: int = 100):
-        self.chunk_size = chunk_size_chars
-        self.overlap = chunk_overlap_chars
+    def __init__(self, chunk_size_chars: int = 900, chunk_overlap_chars: int = 150):
+        self.chunk_size = max(200, int(chunk_size_chars))
+        self.overlap = max(0, min(int(chunk_overlap_chars), self.chunk_size - 1))
 
     def chunk_page_text(
-        self, page_number: int, text: str, document_id: int, page_id: int
-    ) -> List[dict]:
-        """
-        Split page text into chunks that respect boundaries.
-
-        Returns list of dicts with:
-            - document_id, page_id, page_number
-            - chunk_index (0-based within the page)
-            - text: the actual chunk content
-            - char_start, char_end: byte offsets in original page_text
-        """
+        self,
+        text: str,
+        page_number: int,
+        document_id: int,
+        page_id: int,
+        original_name: str,
+    ) -> list[dict[str, Any]]:
         if not text or not text.strip():
             return []
 
-        # Strategy: use each page as one chunk by default.
-        # For very long pages (>10K chars), split into overlapping chunks.
-        max_page_length = 10_000
-
-        if len(text) <= max_page_length:
+        text = text.strip()
+        if len(text) <= self.chunk_size:
             return [self._make_chunk(
-                document_id=document_id,
-                page_id=page_id,
-                page_number=page_number,
-                chunk_index=0,
-                text=text.strip(),
+                text, 0, len(text), page_number, document_id, page_id, original_name, 0
             )]
 
-        # Split into overlapping chunks for very long pages
-        chunks = []
+        chunks: list[dict[str, Any]] = []
         step = self.chunk_size - self.overlap
-
-        for start in range(0, len(text), step):
+        start = 0
+        index = 0
+        while start < len(text):
             end = min(start + self.chunk_size, len(text))
-            chunk_text = text[start:end].strip()
-
-            if not chunk_text:
-                continue
-
-            chunks.append(self._make_chunk(
-                document_id=document_id,
-                page_id=page_id,
-                page_number=page_number,
-                chunk_index=len(chunks),
-                text=chunk_text,
-                char_start=start,
-                char_end=end,
-            ))
-
+            if end < len(text):
+                boundary = self._find_boundary(text, start, end)
+                if boundary > start + self.chunk_size // 2:
+                    end = boundary
+            piece = text[start:end].strip()
+            if piece:
+                chunks.append(self._make_chunk(
+                    piece, start, end, page_number, document_id, page_id,
+                    original_name, index,
+                ))
+                index += 1
+            if end >= len(text):
+                break
+            start = max(end - self.overlap, start + 1)
         return chunks
 
+    def chunk_page_list(
+        self, pages: list[dict[str, Any]], document_id: int, original_name: str
+    ) -> list[dict[str, Any]]:
+        chunks: list[dict[str, Any]] = []
+        for page in pages:
+            text = page.get("extracted_text")
+            if not text:
+                continue
+            chunks.extend(self.chunk_page_text(
+                text=text,
+                page_number=int(page["page_number"]),
+                document_id=document_id,
+                page_id=int(page.get("page_id", 0)),
+                original_name=original_name,
+            ))
+        return chunks
+
+    @staticmethod
+    def _find_boundary(text: str, start: int, end: int) -> int:
+        window = text[start:end]
+        matches = list(re.finditer(r"[.!?\n]", window))
+        if not matches:
+            return end
+        return start + matches[-1].end()
+
+    @staticmethod
     def _make_chunk(
-        self,
+        text: str,
+        char_start: int,
+        char_end: int,
+        page_number: int,
         document_id: int,
         page_id: int,
-        page_number: int,
+        original_name: str,
         chunk_index: int,
-        text: str,
-        char_start: Optional[int] = None,
-        char_end: Optional[int] = None,
-    ) -> dict:
-        """Create a single chunk record."""
+    ) -> dict[str, Any]:
         return {
             "document_id": document_id,
             "page_id": page_id,
             "page_number": page_number,
             "chunk_index": chunk_index,
+            "original_name": original_name,
             "text": text,
-            "char_start": char_start if char_start is not None else 0,
-            "char_end": char_end if char_end is not None else len(text),
+            "char_start": char_start,
+            "char_end": char_end,
         }
-
-    def chunk_page_list(
-        self,
-        pages: list[dict],
-        document_id: int,
-    ) -> List[dict]:
-        """
-        Chunk all pages of a document.
-
-        Args:
-            pages: list of dicts with 'page_number' and optionally 'extracted_text'
-            document_id: the parent document ID
-
-        Returns:
-            List of chunk records ready for database insertion.
-        """
-        chunks = []
-        page_ids = {}  # page_number -> page_id (generated sequentially)
-
-        for idx, page in enumerate(pages):
-            if "page_number" not in page or not page.get("extracted_text"):
-                continue
-
-            page_num = page["page_number"]
-            text = page["extracted_text"].strip()
-
-            # Generate a stable page_id from page number (for this document)
-            page_ids[page_num] = idx + 1
-
-            chunks.extend(self.chunk_page_text(
-                page_number=page_num,
-                text=text,
-                document_id=document_id,
-                page_id=page_ids[page_num],
-            ))
-
-        return chunks
