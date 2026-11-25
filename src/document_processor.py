@@ -1,312 +1,200 @@
-"""Document ingestion and processing pipeline."""
-
-"""Document ingestion and processing pipeline."""
+"""Document ingestion pipeline with validation, indexing, and cancellation safety."""
 
 import hashlib
 import logging
-import os
+import shutil
+import time
+import uuid
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any
 
-from .database import Database
-from .pdf_extractor import PDFExtractor
 from .chunker import Chunker
+from .config import Settings
+from .database import Database
 from .embeddings import EmbeddingService
-
+from .pdf_extractor import EXTRACTOR_VERSION, PDFExtractor
 
 logger = logging.getLogger(__name__)
 
 
 class DocumentProcessor:
-    """Orchestrates the full document ingestion pipeline."""
+    """Validate and register uploads, then index them with page provenance."""
 
     def __init__(
         self,
         db: Database,
         extractor: PDFExtractor,
         chunker: Chunker,
-        embedding_service: EmbeddingService,
-        upload_max_size: int = 20 * 1024 * 1024,
+        embedder: EmbeddingService,
+        settings: Settings,
     ):
         self.db = db
         self.extractor = extractor
         self.chunker = chunker
-        self.embedding_service = embedding_service
-        self.upload_max_size = upload_max_size
+        self.embedder = embedder
+        self.settings = settings
 
-    def compute_sha256(self, file_path: Path) -> str:
-        """Compute SHA-256 hash of a file."""
-        sha256_hash = hashlib.sha256()
-        with open(file_path, "rb") as f:
-            for chunk in iter(lambda: f.read(8192), b""):
-                sha256_hash.update(chunk)
-        return sha256_hash.hexdigest()
-
-    def validate_pdf(self, file_path: Path) -> tuple[bool, Optional[str]]:
-        """Validate PDF file. Returns (is_valid, error_message)."""
-        if not file_path.exists():
-            return False, "File does not exist"
-
-        size = file_path.stat().st_size
-        if size > self.upload_max_size:
-            return False, f"File exceeds maximum size of {self.upload_max_size // (1024 * 1024)} MiB"
-
-        if not self.extractor.is_pdf_valid(file_path):
-            return False, "Invalid PDF signature or corrupt file"
-
+    def validate(self, path: Path, original_name: str) -> tuple[bool, str | None]:
+        if Path(original_name).suffix.lower() != ".pdf":
+            return False, "Only PDF files are supported (extension check)"
+        if not path.exists() or not path.is_file():
+            return False, "Uploaded file could not be read"
+        size = path.stat().st_size
+        if size == 0:
+            return False, "File is empty"
+        if size > self.settings.upload_max_file_size_bytes:
+            limit = self.settings.upload_max_file_size_bytes // (1024 * 1024)
+            return False, f"File is {size} bytes; limit is {limit} MiB"
+        if not self.extractor.is_pdf_valid(path):
+            return False, "Invalid PDF signature: file is not a PDF"
+        if self.extractor.get_page_count(path) == 0:
+            return False, "PDF could not be parsed or contains no pages"
         return True, None
 
-    def process_document(
-        self, original_name: str, file_path: Path
-    ) -> Dict[str, Any]:
-        """
-        Process a single document: validate, extract text, chunk, embed.
+    @staticmethod
+    def sha256(path: Path) -> str:
+        digest = hashlib.sha256()
+        with open(path, "rb") as handle:
+            for block in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(block)
+        return digest.hexdigest()
 
-        Returns result dict with status and metadata.
-        """
-        doc_id = None
+    def prepare(self, source: Path, original_name: str) -> dict[str, Any]:
+        """Validate and register a file. Returns a per-file status record."""
+        valid, error = self.validate(source, original_name)
+        if not valid:
+            logger.warning("Rejected %s: %s", original_name, error)
+            return {"status": "Failed", "original_name": original_name, "error": error}
 
-        # Validate
-        is_valid, error_msg = self.validate_pdf(file_path)
-        if not is_valid:
-            return {"status": "Failed", "error_message": error_msg}
+        digest = self.sha256(source)
+        existing = self.db.find_document_by_hash(digest)
+        if existing:
+            return {
+                "status": "Duplicate",
+                "document_id": existing["id"],
+                "original_name": original_name,
+                "error": "Already indexed (identical content hash)",
+            }
 
-        size_bytes = file_path.stat().st_size
-        stored_dir = Path("data/pdfs")
-        stored_dir.mkdir(parents=True, exist_ok=True)
-        stored_name = hashlib.sha256(file_path.name.encode()).hexdigest() + "." + Path(file_path).suffix
-        stored_path = str(stored_dir / stored_name)
-
-        # Copy file to storage (in production, use atomic move or symlink)
+        safe_name = f"{uuid.uuid4().hex}.pdf"
+        stored = self.settings.data_dir / safe_name
         try:
-            if not os.path.exists(str(stored_path)):
-                shutil.copy2(str(file_path), str(stored_path))
-        except Exception as e:
-            return {"status": "Failed", "error_message": f"Could not store file: {e}"}
+            self.settings.data_dir.mkdir(parents=True, exist_ok=True)
+            with open(source, "rb") as src, open(stored, "wb") as dst:
+                shutil.copyfileobj(src, dst, length=1024 * 1024)
+        except OSError as exc:
+            return {
+                "status": "Failed", "original_name": original_name,
+                "error": f"Could not store file: {type(exc).__name__}",
+            }
 
-        # Compute hash for duplicate detection
-        sha256 = self.compute_sha256(Path(stored_path))
+        document_id = self.db.create_document(
+            original_name, str(stored), digest, stored.stat().st_size
+        )
+        job_id = self.db.create_job(document_id)
+        self.db.update_job(job_id, "Processing")
+        return {
+            "status": "Processing",
+            "document_id": document_id,
+            "job_id": job_id,
+            "original_name": original_name,
+            "size_bytes": stored.stat().st_size,
+        }
 
-        # Create document record
+    def index_document(self, document_id: int) -> dict[str, Any]:
+        """Extract, chunk, embed, and persist. Never raises for per-document failures."""
+        started = time.perf_counter()
+        doc = self.db.get_document(document_id)
+        if not doc or doc["status"] != "Processing":
+            return {"status": "Skipped", "document_id": document_id}
+
+        stored_path = Path(doc["stored_path"])
+        original_name = doc["original_name"]
         try:
-            doc_id = self.db.create_document(original_name, stored_path, sha256, size_bytes)
-        except Exception as e:
-            return {"status": "Failed", "error_message": f"Database error: {e}"}
+            result = self._index(document_id, stored_path, original_name)
+        except Exception as exc:
+            logger.exception("Indexing failed for document %s", document_id)
+            result = {"status": "Failed", "error": f"{type(exc).__name__}: {exc}"}
 
-        # Extract text
-        extractor_result = self.extractor.extract_document(Path(stored_path))
-        page_count = extractor_result["page_count"]
+        jobs = self.db.list_jobs()
+        job_id = next(
+            (j["id"] for j in jobs if j["document_id"] == document_id), None
+        )
+        if job_id is not None:
+            if result["status"] == "Ready":
+                self.db.update_job(job_id, "Ready")
+            else:
+                self.db.update_job(job_id, "Failed", result.get("error"))
 
-        if page_count == 0 or (len(extractor_result["pages"]) > 0 and all(
-            p["extraction_status"] in ("Failed", "No text found") for p in extractor_result["pages"]
-        )):
-            self.db.update_document_status(doc_id, "Failed", "No extractable text found (OCR not supported)")
-            return {"status": "Failed", "error_message": "No extractable text"}
+        elapsed = time.perf_counter() - started
+        logger.info(
+            "Document %s (%s): status=%s pages=%s chunks=%s elapsed=%.2fs",
+            document_id, original_name, result["status"],
+            result.get("page_count", 0), result.get("chunk_count", 0), elapsed,
+        )
+        result.update({
+            "document_id": document_id,
+            "original_name": original_name,
+            "elapsed_seconds": round(elapsed, 3),
+        })
+        return result
 
-        # Update document with page count
-        try:
-            conn = sqlite3.connect(str(self.db.db_path))
-            conn.execute(
-                "UPDATE documents SET page_count=?, status='Processing', updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                (page_count, doc_id),
+    def _index(
+        self, document_id: int, stored_path: Path, original_name: str
+    ) -> dict[str, Any]:
+        extraction = self.extractor.extract_document(stored_path)
+        if extraction.get("error_message"):
+            return {"status": "Failed", "error": extraction["error_message"]}
+        if extraction["is_encrypted"]:
+            return {"status": "Failed", "error": "PDF is encrypted or password protected"}
+        if extraction["is_scanned_only"]:
+            return {
+                "status": "Failed",
+                "error": "No extractable text found. OCR is not included in this release.",
+            }
+
+        for page in extraction["pages"]:
+            page["page_id"] = self.db.insert_page(
+                document_id,
+                page["page_number"],
+                page["extracted_text"],
+                page["extraction_status"],
+                page["error_message"],
             )
-            conn.commit()
-            conn.close()
-        except Exception as e:
-            self.db.update_document_status(doc_id, "Failed", f"Could not update page count: {e}")
-            return {"status": "Failed", "error_message": "Database error"}
 
-        # Chunk text
-        chunks = self.chunker.chunk_page_list(extractor_result["pages"], doc_id)
-
+        chunks = self.chunker.chunk_page_list(extraction["pages"], document_id, original_name)
         if not chunks:
-            self.db.update_document_status(doc_id, "Failed", "No chunks generated")
-            return {"status": "Failed", "error_message": "No chunks generated"}
+            return {"status": "Failed", "error": "No text chunks could be generated"}
 
-        # Embed chunks
-        texts = [c["text"] for c in chunks]
-        embeddings = []
-        for text in texts:
-            emb = self.embedding_service.encode(text)
-            embeddings.append(emb if emb else None)
+        vectors = self.embedder.encode_batch([c["text"] for c in chunks])
+        if not vectors or len(vectors) != len(chunks):
+            return {
+                "status": "Failed",
+                "error": "Embedding model unavailable; original PDF was retained",
+            }
+        for chunk, vector in zip(chunks, vectors):
+            chunk["embedding"] = vector
+            chunk["embedding_model"] = self.embedder.model_name
 
-        # Store chunks with embeddings
-        try:
-            stored_chunks = []
-            for i, chunk in enumerate(chunks):
-                if embeddings[i] is not None:
-                    stored_chunks.append({**chunk, "embedding_vector": embeddings[i], "embedding_model": self.embedding_service.model_name})
-                else:
-                    stored_chunks.append(chunk)
+        if not self._still_active(document_id):
+            return {"status": "Cancelled", "error": "Document deleted during processing"}
 
-            # Insert in batches to avoid large transactions
-            batch_size = 100
-            for i in range(0, len(stored_chunks), batch_size):
-                batch = stored_chunks[i:i + batch_size]
-                if batch:
-                    self.db.insert_chunk(batch[0])  # First call initializes; need proper batch insert
+        self.db.insert_chunks(chunks)
+        if not self._still_active(document_id):
+            self.db.delete_document(document_id)
+            return {"status": "Cancelled", "error": "Document deleted during processing"}
 
-        except Exception as e:
-            self.db.update_document_status(doc_id, "Failed", f"Embedding storage failed: {e}")
-            return {"status": "Failed", "error_message": "Could not store embeddings"}
+        self.db.set_embedding_model(document_id, self.embedder.model_name)
+        self.db.update_document_status(
+            document_id, "Ready", page_count=extraction["page_count"]
+        )
+        return {
+            "status": "Ready",
+            "page_count": extraction["page_count"],
+            "chunk_count": len(chunks),
+            "extractor_version": EXTRACTOR_VERSION,
+        }
 
-        self.db.update_document_status(doc_id, "Ready")
-        return {"status": "Ready", "page_count": page_count, "chunk_count": len(chunks)}
-
-    def process_batch(self, documents: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """Process a batch of document uploads."""
-        results = []
-        for doc in documents:
-            result = self.process_document(doc["original_name"], Path(doc["file_path"]))
-            results.append(result)
-        return {"results": results}
-
-
-from .database import Database
-from .pdf_extractor import PDFExtractor
-from .chunker import Chunker
-from .embeddings import EmbeddingService
-
-logger = logging.getLogger(__name__)
-
-
-class DocumentProcessor:
-    """Orchestrates the full document ingestion pipeline."""
-
-    def __init__(
-        self,
-        db: Database,
-        extractor: PDFExtractor,
-        chunker: Chunker,
-        embedding_service: EmbeddingService,
-        upload_max_size: int = 20 * 1024 * 1024,
-    ):
-        self.db = db
-        self.extractor = extractor
-        self.chunker = chunker
-        self.embedding_service = embedding_service
-        self.upload_max_size = upload_max_size
-
-    def compute_sha256(self, file_path: Path) -> str:
-        """Compute SHA-256 hash of a file."""
-        sha256_hash = hashlib.sha256()
-        with open(file_path, "rb") as f:
-            for chunk in iter(lambda: f.read(8192), b""):
-                sha256_hash.update(chunk)
-        return sha256_hash.hexdigest()
-
-    def validate_pdf(self, file_path: Path) -> tuple[bool, Optional[str]]:
-        """Validate PDF file. Returns (is_valid, error_message)."""
-        if not file_path.exists():
-            return False, "File does not exist"
-
-        size = file_path.stat().st_size
-        if size > self.upload_max_size:
-            return False, f"File exceeds maximum size of {self.upload_max_size // (1024 * 1024)} MiB"
-
-        if not self.extractor.is_pdf_valid(file_path):
-            return False, "Invalid PDF signature or corrupt file"
-
-        return True, None
-
-    def process_document(
-        self, original_name: str, file_path: Path
-    ) -> Dict[str, Any]:
-        """
-        Process a single document: validate, extract text, chunk, embed.
-
-        Returns result dict with status and metadata.
-        """
-        doc_id = None
-
-        # Validate
-        is_valid, error_msg = self.validate_pdf(file_path)
-        if not is_valid:
-            return {"status": "Failed", "error_message": error_msg}
-
-        size_bytes = file_path.stat().st_size
-        stored_dir = Path("data/pdfs")
-        stored_dir.mkdir(parents=True, exist_ok=True)
-        stored_name = hashlib.sha256(file_path.name.encode()).hexdigest() + "." + Path(file_path).suffix
-        stored_path = str(stored_dir / stored_name)
-
-        # Copy file to storage (in production, use atomic move or symlink)
-        import shutil
-        try:
-            if not os.path.exists(str(stored_path)):
-                shutil.copy2(str(file_path), str(stored_path))
-        except Exception as e:
-            return {"status": "Failed", "error_message": f"Could not store file: {e}"}
-
-        # Compute hash for duplicate detection
-        sha256 = self.compute_sha256(Path(stored_path))
-
-        # Create document record
-        try:
-            doc_id = self.db.create_document(original_name, stored_path, sha256, size_bytes)
-        except Exception as e:
-            return {"status": "Failed", "error_message": f"Database error: {e}"}
-
-        # Extract text
-        extractor_result = self.extractor.extract_document(Path(stored_path))
-        page_count = extractor_result["page_count"]
-
-        if page_count == 0 or (len(extractor_result["pages"]) > 0 and all(
-            p["extraction_status"] in ("Failed", "No text found") for p in extractor_result["pages"]
-        )):
-            self.db.update_document_status(doc_id, "Failed", "No extractable text found (OCR not supported)")
-            return {"status": "Failed", "error_message": "No extractable text"}
-
-        # Update document with page count
-        try:
-            conn = sqlite3.connect(str(self.db.db_path))
-            conn.execute("UPDATE documents SET page_count=?, status='Processing', updated_at=CURRENT_TIMESTAMP WHERE id=?", (page_count, doc_id))
-            conn.commit()
-            conn.close()
-        except Exception as e:
-            self.db.update_document_status(doc_id, "Failed", f"Could not update page count: {e}")
-            return {"status": "Failed", "error_message": "Database error"}
-
-        # Chunk text
-        chunks = self.chunker.chunk_page_list(extractor_result["pages"], doc_id)
-
-        if not chunks:
-            self.db.update_document_status(doc_id, "Failed", "No chunks generated")
-            return {"status": "Failed", "error_message": "No chunks generated"}
-
-        # Embed chunks
-        texts = [c["text"] for c in chunks]
-        embeddings = []
-        for text in texts:
-            emb = self.embedding_service.encode(text)
-            embeddings.append(emb if emb else None)
-
-        # Store chunks with embeddings
-        try:
-            stored_chunks = []
-            for i, chunk in enumerate(chunks):
-                if embeddings[i] is not None:
-                    stored_chunks.append({**chunk, "embedding_vector": embeddings[i], "embedding_model": self.embedding_service.model_name})
-                else:
-                    stored_chunks.append(chunk)
-
-            # Insert in batches to avoid large transactions
-            batch_size = 100
-            for i in range(0, len(stored_chunks), batch_size):
-                batch = stored_chunks[i:i + batch_size]
-                self.db.insert_chunk(batch[0])  # First call initializes; need proper batch insert
-
-        except Exception as e:
-            self.db.update_document_status(doc_id, "Failed", f"Embedding storage failed: {e}")
-            return {"status": "Failed", "error_message": "Could not store embeddings"}
-
-        self.db.update_document_status(doc_id, "Ready")
-        return {"status": "Ready", "page_count": page_count, "chunk_count": len(chunks)}
-
-    def process_batch(self, documents: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """Process a batch of document uploads."""
-        results = []
-        for doc in documents:
-            result = self.process_document(doc["original_name"], Path(doc["file_path"]))
-            results.append(result)
-        return {"results": results}
+    def _still_active(self, document_id: int) -> bool:
+        doc = self.db.get_document(document_id)
+        return bool(doc and doc["status"] == "Processing")
