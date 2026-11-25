@@ -1,43 +1,41 @@
-# Secrets and local configuration
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-*.p12
-*.pfx
-secrets/
-
-# User documents and runtime data
-data/pdfs/
-data/uploads/
-data/storage/
-data/indexes/
-*.sqlite
-*.sqlite3
-*.db
-
-# Python
+# Python virtual environment
 .venv/
-venv/
 __pycache__/
-*.py[cod]
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
+*.pyc
 
-# JavaScript/build outputs
-node_modules/
-dist/
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Build outputs
 build/
-coverage/
+dist/
+*.egg-info/
+*.egg
 
-# Model weights, caches, temporary files
-*.gguf
-*.safetensors
-.cache/
-tmp/
-temp/
+# Test files
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Data - exclude uploaded PDFs, generated indexes, and caches
+data/pdfs/*
+data/generated/
+data/indexes/
+
+# Environment variables (secrets)
+.env
+
+# Logs
+logs/
 *.log
-.DS_Store
-Thumbs.db
+
+# Database backup files
+db/*.sqlite3.backup
+
+# IDE run configurations
+.vscode/workspaces.json
+.idea/run/
