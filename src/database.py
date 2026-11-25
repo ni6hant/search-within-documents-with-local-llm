@@ -2,8 +2,11 @@
 
 import sqlite3
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+import numpy as np
 
 
 class Database:
@@ -22,8 +25,28 @@ class Database:
         conn.execute("PRAGMA busy_timeout = 30000")
         return conn
 
+    @contextmanager
+    def connection(self):
+        conn = self.connect()
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _blob(value: Any) -> bytes | None:
+        if value is None:
+            return None
+        if isinstance(value, bytes):
+            return value
+        return np.asarray(value, dtype=np.float32).tobytes()
+
     def _ensure_schema(self) -> None:
-        with self.connect() as conn:
+        with self.connection() as conn:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(
                 """
@@ -129,7 +152,7 @@ class Database:
         sha256: str,
         size_bytes: int,
     ) -> int:
-        with self._write_lock, self.connect() as conn:
+        with self._write_lock, self.connection() as conn:
             cur = conn.execute(
                 "INSERT INTO documents (original_name, stored_path, sha256, size_bytes, status) "
                 "VALUES (?, ?, ?, ?, 'Processing')",
@@ -138,7 +161,7 @@ class Database:
             return int(cur.lastrowid)
 
     def find_document_by_hash(self, sha256: str) -> dict[str, Any] | None:
-        with self.connect() as conn:
+        with self.connection() as conn:
             return self._row(
                 conn.execute("SELECT * FROM documents WHERE sha256=?", (sha256,)).fetchone()
             )
@@ -147,7 +170,7 @@ class Database:
         self, document_id: int, status: str, error_message: str | None = None,
         page_count: int | None = None,
     ) -> None:
-        with self._write_lock, self.connect() as conn:
+        with self._write_lock, self.connection() as conn:
             conn.execute(
                 "UPDATE documents SET status=?, error_message=?, "
                 "page_count=COALESCE(?, page_count), updated_at=CURRENT_TIMESTAMP WHERE id=?",
@@ -155,37 +178,37 @@ class Database:
             )
 
     def set_embedding_model(self, document_id: int, model: str) -> None:
-        with self._write_lock, self.connect() as conn:
+        with self._write_lock, self.connection() as conn:
             conn.execute(
                 "UPDATE documents SET embedding_model=? WHERE id=?", (model, document_id)
             )
 
     def get_document(self, document_id: int) -> dict[str, Any] | None:
-        with self.connect() as conn:
+        with self.connection() as conn:
             return self._row(
                 conn.execute("SELECT * FROM documents WHERE id=?", (document_id,)).fetchone()
             )
 
     def list_documents(self) -> list[dict[str, Any]]:
-        with self.connect() as conn:
+        with self.connection() as conn:
             return [dict(r) for r in conn.execute(
                 "SELECT * FROM documents ORDER BY id DESC"
             ).fetchall()]
 
     def list_ready_documents(self) -> list[dict[str, Any]]:
-        with self.connect() as conn:
+        with self.connection() as conn:
             return [dict(r) for r in conn.execute(
                 "SELECT * FROM documents WHERE status='Ready' ORDER BY id DESC"
             ).fetchall()]
 
     def mark_document_unavailable(self, document_id: int) -> None:
-        with self._write_lock, self.connect() as conn:
+        with self._write_lock, self.connection() as conn:
             conn.execute(
                 "UPDATE documents SET status='Deleting' WHERE id=?", (document_id,)
             )
 
     def delete_document(self, document_id: int) -> bool:
-        with self._write_lock, self.connect() as conn:
+        with self._write_lock, self.connection() as conn:
             chunk_ids = [
                 int(r[0]) for r in conn.execute(
                     "SELECT id FROM chunks WHERE document_id=?", (document_id,)
@@ -207,7 +230,7 @@ class Database:
         self, document_id: int, page_number: int, text: str | None,
         status: str = "Success", error_message: str | None = None,
     ) -> int:
-        with self._write_lock, self.connect() as conn:
+        with self._write_lock, self.connection() as conn:
             cur = conn.execute(
                 "INSERT INTO pages (document_id, page_number, extracted_text, "
                 "extraction_status, error_message, char_count) VALUES (?, ?, ?, ?, ?, ?) "
@@ -220,14 +243,14 @@ class Database:
             return int(cur.lastrowid)
 
     def get_page(self, document_id: int, page_number: int) -> dict[str, Any] | None:
-        with self.connect() as conn:
+        with self.connection() as conn:
             return self._row(conn.execute(
                 "SELECT * FROM pages WHERE document_id=? AND page_number=?",
                 (document_id, page_number),
             ).fetchone())
 
     def list_pages(self, document_id: int) -> list[dict[str, Any]]:
-        with self.connect() as conn:
+        with self.connection() as conn:
             return [dict(r) for r in conn.execute(
                 "SELECT * FROM pages WHERE document_id=? ORDER BY page_number",
                 (document_id,),
@@ -236,7 +259,7 @@ class Database:
     # Chunks and vectors
     def insert_chunks(self, chunks: list[dict[str, Any]]) -> list[int]:
         ids: list[int] = []
-        with self._write_lock, self.connect() as conn:
+        with self._write_lock, self.connection() as conn:
             for chunk in chunks:
                 cur = conn.execute(
                     "INSERT INTO chunks (document_id, page_id, page_number, chunk_index, "
@@ -246,7 +269,7 @@ class Database:
                         chunk["document_id"], chunk["page_id"], chunk["page_number"],
                         chunk["chunk_index"], chunk["original_name"], chunk["text"],
                         chunk.get("char_start", 0), chunk.get("char_end", len(chunk["text"])),
-                        chunk.get("embedding"), chunk.get("embedding_model"),
+                        self._blob(chunk.get("embedding")), chunk.get("embedding_model"),
                     ),
                 )
                 chunk_id = int(cur.lastrowid)
@@ -259,10 +282,10 @@ class Database:
         return ids
 
     def update_chunk_embedding(self, chunk_id: int, embedding: bytes, model: str) -> None:
-        with self._write_lock, self.connect() as conn:
+        with self._write_lock, self.connection() as conn:
             conn.execute(
                 "UPDATE chunks SET embedding=?, embedding_model=? WHERE id=?",
-                (embedding, model, chunk_id),
+                (self._blob(embedding), model, chunk_id),
             )
 
     def list_chunks(self, document_ids: list[int] | None = None) -> list[dict[str, Any]]:
@@ -275,14 +298,14 @@ class Database:
             sql += f" WHERE c.document_id IN ({placeholders})"
             params = list(document_ids)
         sql += " ORDER BY c.id"
-        with self.connect() as conn:
+        with self.connection() as conn:
             return [dict(r) for r in conn.execute(sql, params).fetchall()]
 
     def search_fts(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
         safe = self._fts_query(query)
         if not safe:
             return []
-        with self.connect() as conn:
+        with self.connection() as conn:
             rows = conn.execute(
                 "SELECT chunk_id, bm25(chunk_fts) AS score FROM chunk_fts "
                 "WHERE chunk_fts MATCH ? ORDER BY score LIMIT ?",
@@ -299,31 +322,31 @@ class Database:
         return " OR ".join(f'"{t}"' for t in terms[:12])
 
     def get_chunk(self, chunk_id: int) -> dict[str, Any] | None:
-        with self.connect() as conn:
+        with self.connection() as conn:
             return self._row(conn.execute("SELECT * FROM chunks WHERE id=?", (chunk_id,)).fetchone())
 
     # Chats, messages, citations
     def create_chat(self, title: str = "New chat") -> int:
-        with self._write_lock, self.connect() as conn:
+        with self._write_lock, self.connection() as conn:
             cur = conn.execute("INSERT INTO chats (title) VALUES (?)", (title,))
             return int(cur.lastrowid)
 
     def list_chats(self) -> list[dict[str, Any]]:
-        with self.connect() as conn:
+        with self.connection() as conn:
             return [dict(r) for r in conn.execute(
                 "SELECT * FROM chats ORDER BY updated_at DESC, id DESC"
             ).fetchall()]
 
     def get_chat(self, chat_id: int) -> dict[str, Any] | None:
-        with self.connect() as conn:
+        with self.connection() as conn:
             return self._row(conn.execute("SELECT * FROM chats WHERE id=?", (chat_id,)).fetchone())
 
     def delete_chat(self, chat_id: int) -> None:
-        with self._write_lock, self.connect() as conn:
+        with self._write_lock, self.connection() as conn:
             conn.execute("DELETE FROM chats WHERE id=?", (chat_id,))
 
     def list_messages(self, chat_id: int) -> list[dict[str, Any]]:
-        with self.connect() as conn:
+        with self.connection() as conn:
             return [dict(r) for r in conn.execute(
                 "SELECT * FROM messages WHERE chat_id=? ORDER BY id", (chat_id,)
             ).fetchall()]
@@ -332,7 +355,7 @@ class Database:
         self, chat_id: int, role: str, content: str, status: str = "Sent",
         citations: list[dict[str, Any]] | None = None,
     ) -> int:
-        with self._write_lock, self.connect() as conn:
+        with self._write_lock, self.connection() as conn:
             cur = conn.execute(
                 "INSERT INTO messages (chat_id, role, content, status) VALUES (?, ?, ?, ?)",
                 (chat_id, role, content, status),
@@ -348,7 +371,7 @@ class Database:
             return message_id
 
     def get_citations(self, message_id: int) -> list[dict[str, Any]]:
-        with self.connect() as conn:
+        with self.connection() as conn:
             return [dict(r) for r in conn.execute(
                 "SELECT * FROM message_citations WHERE message_id=? ORDER BY citation_order",
                 (message_id,),
@@ -356,7 +379,7 @@ class Database:
 
     # Jobs
     def create_job(self, document_id: int) -> int:
-        with self._write_lock, self.connect() as conn:
+        with self._write_lock, self.connection() as conn:
             cur = conn.execute(
                 "INSERT INTO jobs (document_id, state) VALUES (?, 'Queued')", (document_id,)
             )
@@ -365,7 +388,7 @@ class Database:
     def update_job(
         self, job_id: int, state: str, error_message: str | None = None
     ) -> None:
-        with self._write_lock, self.connect() as conn:
+        with self._write_lock, self.connection() as conn:
             conn.execute(
                 "UPDATE jobs SET state=?, error_message=?, "
                 "finished_at=CASE WHEN ? IN ('Ready','Failed','Cancelled') "
@@ -374,17 +397,17 @@ class Database:
             )
 
     def get_job(self, job_id: int) -> dict[str, Any] | None:
-        with self.connect() as conn:
+        with self.connection() as conn:
             return self._row(conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
 
     def list_jobs(self) -> list[dict[str, Any]]:
-        with self.connect() as conn:
+        with self.connection() as conn:
             return [dict(r) for r in conn.execute(
                 "SELECT * FROM jobs ORDER BY id DESC LIMIT 100"
             ).fetchall()]
 
     def recover_stale_jobs(self) -> int:
-        with self._write_lock, self.connect() as conn:
+        with self._write_lock, self.connection() as conn:
             rows = conn.execute(
                 "SELECT j.id, j.document_id FROM jobs j "
                 "JOIN documents d ON d.id=j.document_id "

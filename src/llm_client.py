@@ -1,76 +1,102 @@
-"""OpenAI-compatible client for LM Studio."""
+"""OpenAI-compatible LM Studio client, serialized and loopback-only by default."""
 
 import logging
-from typing import List, Optional, Dict, Any
+import threading
+from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
 logger = logging.getLogger(__name__)
 
 
-class LLMClient:
-    """OpenAI-compatible HTTP client for LM Studio."""
+class LLMClientError(Exception):
+    """Raised for connection, timeout, HTTP, or malformed-model failures."""
 
-    def __init__(self, base_url: str = "http://127.0.0.1:1234/v1", model_id: Optional[str] = None):
+
+class LLMClient:
+    """Talk to the existing LM Studio server without launching any model."""
+
+    def __init__(
+        self,
+        base_url: str = "http://127.0.0.1:1234/v1",
+        model_id: str = "nvidia/nemotron-3-nano-4b",
+        timeout_seconds: float = 120.0,
+        max_tokens: int = 768,
+        temperature: float = 0.2,
+        enforce_loopback: bool = True,
+    ):
         self.base_url = base_url.rstrip("/")
         self.model_id = model_id
-        self._client = httpx.Client(base_url=self.base_url, timeout=30.0)
+        self.timeout_seconds = timeout_seconds
+        self.max_tokens = max_tokens
+        self.temperature = temperature
+        self._semaphore = threading.Semaphore(1)
 
-    def _discover_model(self) -> Optional[str]:
-        """Discover the current model ID from LM Studio's /models endpoint."""
-        if self.model_id:
-            return self.model_id
+        if enforce_loopback:
+            host = urlparse(self.base_url).hostname or ""
+            if host not in {"127.0.0.1", "localhost", "::1"}:
+                raise ValueError("Local-only policy: LM Studio base URL must be loopback")
 
+    def health_check(self) -> dict[str, Any]:
         try:
-            response = self._client.get("/models", timeout=10.0)
-            models = response.json().get("data", [])
-            for m in models:
-                mid = m.get("id")
-                if mid and mid.startswith(self.model_id or ""):
-                    return mid
-        except Exception as e:
-            logger.warning(f"Could not discover model: {e}")
-
-        # Default to known model ID if discovery fails
-        return "prism-ml/bonsai-27b"
-
-    def get_completion(
-        self,
-        messages: List[Dict[str, str]],
-        model_id: Optional[str] = None,
-        temperature: float = 0.7,
-        max_tokens: int = 512,
-    ) -> Dict[str, Any]:
-        """Call the chat completions endpoint."""
-        model = model_id or self.model_id or self._discover_model()
-
-        payload = {
-            "model": model,
-            "messages": messages,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-            "stream": False,
-        }
-
-        try:
-            response = self._client.post("/chat/completions", json=payload)
-            if response.status_code == 200:
-                return response.json()
-            else:
-                logger.error(f"LLM API error {response.status_code}: {response.text}")
-                raise Exception(f"LM Studio API returned {response.status_code}")
-        except httpx.RequestError as e:
-            logger.error(f"LM Studio connection failed: {e}")
-            raise
-
-    def health_check(self) -> Dict[str, Any]:
-        """Check connectivity and available models."""
-        try:
-            response = self._client.get("/models", timeout=5.0)
+            response = httpx.get(f"{self.base_url}/models", timeout=5.0)
+            response.raise_for_status()
+            models = [m.get("id") for m in response.json().get("data", [])]
             return {
                 "connected": True,
-                "status_code": response.status_code,
-                "available_models": [m.get("id") for m in response.json().get("data", [])],
+                "available_models": models,
+                "configured_model": self.model_id,
+                "model_loaded": self.model_id in models,
             }
-        except Exception as e:
-            return {"connected": False, "error": str(e)}
+        except Exception as exc:
+            return {
+                "connected": False,
+                "configured_model": self.model_id,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+
+    def discover_model_id(self) -> str:
+        try:
+            response = httpx.get(f"{self.base_url}/models", timeout=5.0)
+            response.raise_for_status()
+            models = [m.get("id") for m in response.json().get("data", [])]
+            if self.model_id in models:
+                return self.model_id
+            if models:
+                logger.warning("Configured model %s not served; using %s", self.model_id, models[0])
+                return str(models[0])
+        except Exception as exc:
+            logger.warning("Model discovery failed: %s", type(exc).__name__)
+        return self.model_id
+
+    def complete(self, messages: list[dict[str, str]]) -> str:
+        payload = {
+            "model": self.discover_model_id(),
+            "messages": messages,
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+            "stream": False,
+        }
+        with self._semaphore:
+            try:
+                response = httpx.post(
+                    f"{self.base_url}/chat/completions",
+                    json=payload,
+                    timeout=self.timeout_seconds,
+                )
+            except httpx.TimeoutException as exc:
+                raise LLMClientError("LM Studio request timed out") from exc
+            except httpx.RequestError as exc:
+                raise LLMClientError(f"LM Studio unavailable: {type(exc).__name__}") from exc
+
+        if response.status_code != 200:
+            raise LLMClientError(f"LM Studio returned HTTP {response.status_code}")
+        try:
+            data = response.json()
+            content = data["choices"][0]["message"]["content"]
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            raise LLMClientError("LM Studio returned a malformed response") from exc
+        if not isinstance(content, str) or not content.strip():
+            raise LLMClientError("LM Studio returned an empty response")
+        return content.strip()

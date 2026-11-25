@@ -1,103 +1,125 @@
-"""Hybrid lexical + semantic retrieval service."""
+"""Hybrid lexical and semantic retrieval bounded to Ready documents."""
 
 import logging
-from typing import List, Optional, Dict, Any
+from typing import Any
 
 import numpy as np
+
 from .database import Database
+from .embeddings import EmbeddingService
 
 logger = logging.getLogger(__name__)
 
 
 class RetrievalService:
-    """Combines FTS5 lexical search with vector cosine similarity for hybrid retrieval."""
+    """Fuse FTS5 lexical matches with cosine similarity over persisted vectors."""
 
-    def __init__(self, db: Database, top_k: int = 5):
+    def __init__(self, db: Database, embedder: EmbeddingService, top_k: int = 6,
+                 context_budget_chars: int = 9000):
         self.db = db
+        self.embedder = embedder
         self.top_k = top_k
-        self._lexical_results_cache: Dict[str, List[dict]] = {}
+        self.context_budget_chars = context_budget_chars
 
-    def retrieve(
-        self, query: str, document_ids: Optional[List[int]] = None
-    ) -> List[Dict[str, Any]]:
-        """
-        Hybrid retrieval combining lexical FTS5 and semantic similarity.
-
-        Returns ranked list of chunks with source metadata.
-        """
-        # 1) Lexical search via FTS5
-        fts_results = self.db.search_fts(query, limit=self.top_k * 3)
-
-        # 2) Get chunk records from FTS results
-        lexical_chunks: Dict[int, dict] = {}
-        for result in fts_results:
-            if "chunk_id" not in result:
-                continue
-            chunk_record = self.db.get_chunk_from_fts(result["chunk_id"])
-            if chunk_record and "document_id" not in document_ids or chunk_record["document_id"] in document_ids:
-                lexical_chunks[result["chunk_id"]] = chunk_record
-
-        # 3) Compute cosine similarity for all Ready-document chunks (for semantic search)
-        # This is a simplified approach; for production, use FAISS/ScaNN
-        all_ready_chunks = self.db.get_chunks(document_ids) if document_ids else []
-        if not all_ready_chunks:
+    def retrieve(self, query: str, document_ids: list[int] | None = None) -> list[dict[str, Any]]:
+        if not query or not query.strip():
             return []
 
-        # Use the FTS results as primary and augment with cosine similarity
-        # For now, we'll use FTS5 as the main retrieval method and add semantic scoring
-        combined = self._hybrid_rank(query, lexical_chunks)
+        ready_ids = {int(d["id"]) for d in self.db.list_ready_documents()}
+        if document_ids is not None:
+            ready_ids &= {int(d) for d in document_ids}
+        if not ready_ids:
+            return []
 
-        # 4) Deduplicate and rank
-        deduped = self._deduplicate(chunks=combined, threshold=0.8)
-
-        return deduped[:self.top_k]
-
-    def _hybrid_rank(
-        self, query: str, fts_chunks: Dict[int, dict], all_ready_chunks: List[dict]
-    ) -> List[Dict[str, Any]]:
-        """Rank chunks using FTS5 scores as primary signal."""
-        # For simplicity, return FTS5 results with score-based ranking
-        ranked = []
-        for chunk_id, record in fts_chunks.items():
-            if "chunk_fts" not in record or "score" not in record:
-                continue
-            ranked.append({
-                **record,
-                "rank": float(record.get("score", 0)),
-            })
-
-        # Sort by score descending
-        ranked.sort(key=lambda x: -x["rank"])
-        return ranked[:self.top_k]
-
-    def _deduplicate(self, chunks: List[dict], threshold: float = 0.8) -> List[dict]:
-        """Remove near-duplicate chunks based on text similarity."""
+        allowed = sorted(ready_ids)
+        chunks = self.db.list_chunks(allowed)
         if not chunks:
             return []
 
-        seen_texts = set()
-        unique_chunks = []
+        lexical = self.db.search_fts(query, limit=self.top_k * 4)
+        lexical_ids = [int(r["chunk_id"]) for r in lexical]
+        lexical_rank = {cid: rank + 1 for rank, cid in enumerate(lexical_ids)}
 
+        query_vector = np.asarray(self.embedder.encode(query), dtype=np.float32)
+        semantic_scores: dict[int, float] = {}
         for chunk in chunks:
-            text_key = chunk["text"].lower().strip()[:200]  # Use first 200 chars as key
-            if text_key not in seen_texts:
-                seen_texts.add(text_key)
-                unique_chunks.append(chunk)
-
-        return unique_chunks
-
-    def retrieve_lexical_only(self, query: str, document_ids: Optional[List[int]] = None) -> List[Dict]:
-        """Pure lexical retrieval using FTS5 only (useful for testing)."""
-        fts_results = self.db.search_fts(query, limit=self.top_k * 3)
-
-        chunks = []
-        seen = set()
-        for result in fts_results:
-            if "chunk_id" not in result or result["chunk_id"] in seen:
+            if not chunk.get("embedding"):
                 continue
-            seen.add(result["chunk_id"])
-            chunk_record = self.db.get_chunk_from_fts(result["chunk_id"])
-            if chunk_record and (document_ids is None or chunk_record["document_id"] in document_ids):
-                chunks.append(chunk_record)
+            vector = EmbeddingService.from_blob(chunk["embedding"])
+            if vector.shape != query_vector.shape:
+                continue
+            denom = float(np.linalg.norm(vector) * np.linalg.norm(query_vector))
+            semantic_scores[int(chunk["id"])] = (
+                float(np.dot(vector, query_vector) / denom) if denom > 0 else 0.0
+            )
+        semantic_order = sorted(semantic_scores, key=lambda cid: -semantic_scores[cid])
+        semantic_rank = {cid: rank + 1 for rank, cid in enumerate(semantic_order)}
 
-        return chunks[:self.top_k]
+        fused: dict[int, float] = {}
+        for chunk in chunks:
+            cid = int(chunk["id"])
+            rrf = 0.0
+            if cid in lexical_rank:
+                rrf += 1.0 / (60 + lexical_rank[cid])
+            if cid in semantic_rank:
+                rrf += 1.0 / (60 + semantic_rank[cid])
+            if rrf > 0:
+                fused[cid] = rrf
+
+        ranked_ids = sorted(fused, key=lambda cid: -fused[cid])[:self.top_k]
+        by_id = {int(c["id"]): c for c in chunks}
+
+        evidence: list[dict[str, Any]] = []
+        for cid in ranked_ids:
+            chunk = by_id[cid]
+            if evidence and self._is_near_duplicate(evidence[-1]["text"], chunk["text"]):
+                continue
+            evidence.append({
+                "source_id": f"S{len(evidence) + 1}",
+                "chunk_id": cid,
+                "document_id": int(chunk["document_id"]),
+                "original_name": chunk["original_name"],
+                "page_number": int(chunk["page_number"]),
+                "text": chunk["text"],
+                "rrf_score": fused[cid],
+                "semantic_score": semantic_scores.get(cid),
+                "lexical_rank": lexical_rank.get(cid),
+            })
+
+        return self._apply_budget(evidence)
+
+    def lexical_only(self, query: str, document_ids: list[int] | None = None) -> list[dict[str, Any]]:
+        allowed = None
+        if document_ids is not None:
+            allowed = sorted({int(d) for d in document_ids} & {
+                int(d["id"]) for d in self.db.list_ready_documents()
+            })
+        chunks = self.db.list_chunks(allowed)
+        by_id = {int(c["id"]): c for c in chunks}
+        results: list[dict[str, Any]] = []
+        for hit in self.db.search_fts(query, limit=self.top_k * 2):
+            chunk = by_id.get(int(hit["chunk_id"]))
+            if chunk:
+                results.append(chunk)
+            if len(results) >= self.top_k:
+                break
+        return results
+
+    @staticmethod
+    def _is_near_duplicate(first: str, second: str) -> bool:
+        a = set(first.lower().split())
+        b = set(second.lower().split())
+        if not a or not b:
+            return False
+        return len(a & b) / len(a | b) > 0.9
+
+    def _apply_budget(self, evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        kept: list[dict[str, Any]] = []
+        total = 0
+        for item in evidence:
+            cost = len(item["text"]) + 200
+            if kept and total + cost > self.context_budget_chars:
+                break
+            kept.append(item)
+            total += cost
+        return kept
