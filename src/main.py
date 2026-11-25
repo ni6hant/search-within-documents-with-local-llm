@@ -279,9 +279,13 @@ frontend_dist = Path("frontend/dist")
 if (frontend_dist / "assets").is_dir():
     app.mount("/assets", StaticFiles(directory=str(frontend_dist / "assets")), name="assets")
 
-    @app.get("/app/{full_path:path}")
-    def spa(full_path: str):
+    @app.get("/ui")
+    def ui():
         index = frontend_dist / "index.html"
         if index.exists():
             return FileResponse(str(index))
         raise HTTPException(status_code=404, detail="Frontend build not found")
+
+    @app.get("/app/{full_path:path}")
+    def spa(full_path: str):
+        return ui()

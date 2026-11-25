@@ -1,0 +1,191 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { api, type Doc, type Message, type Citation } from '../api'
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / 1048576).toFixed(2)} MB`
+}
+
+interface Props {
+  selected: number[]
+  onToggle: (id: number, name: string) => void
+  refreshKey: number
+}
+
+export function Documents({ selected, onToggle, refreshKey }: Props) {
+  const [docs, setDocs] = useState<Doc[]>([])
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+
+  const load = () => api.documents().then((r) => setDocs(r.documents)).catch((e) => setError(String(e)))
+  useEffect(() => { load() }, [refreshKey])
+
+  useEffect(() => {
+    const pending = docs.some((d) => d.status === 'Processing')
+    if (!pending) return
+    const timer = window.setInterval(load, 1200)
+    return () => window.clearInterval(timer)
+  }, [docs])
+
+  const upload = async (files: FileList | null) => {
+    if (!files?.length) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await api.upload(Array.from(files))
+      const failed = result.results.filter((r) => r.status === 'Failed')
+      if (failed.length) setError(failed.map((f) => `${f.original_name}: ${f.error}`).join('; '))
+      setDocs((await api.documents()).documents)
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setBusy(false)
+      if (input.current) input.current.value = ''
+    }
+  }
+
+  const remove = async (id: number) => {
+    if (!window.confirm('Delete this document and all its indexed data?')) return
+    await api.deleteDocument(id)
+    await load()
+  }
+
+  return (
+    <section className="panel">
+      <div className="panel-header">
+        <h2>Documents</h2>
+        <button onClick={() => input.current?.click()} disabled={busy}>
+          {busy ? 'Uploading…' : 'Upload PDFs'}
+        </button>
+        <input ref={input} type="file" accept=".pdf,application/pdf" multiple hidden
+          onChange={(e) => upload(e.target.files)} />
+      </div>
+      {error && <p className="error">{error}</p>}
+      {docs.length === 0 && <p className="muted">No documents yet. Upload one or more PDFs.</p>}
+      <ul className="doc-list">
+        {docs.map((doc) => (
+          <li key={doc.id} className={`doc ${doc.status.toLowerCase()}`}>
+            <label className="doc-select">
+              <input type="checkbox" checked={selected.includes(doc.id)}
+                onChange={() => onToggle(doc.id, doc.original_name)} />
+              <span className="doc-name">{doc.original_name}</span>
+            </label>
+            <div className="doc-meta">
+              <span className={`badge ${doc.status.toLowerCase()}`}>{doc.status}</span>
+              <span>{formatBytes(doc.size_bytes)}</span>
+              <span>{doc.page_count} pages</span>
+            </div>
+            {doc.error_message && <p className="error small">{doc.error_message}</p>}
+            <button className="danger" onClick={() => remove(doc.id)}>Delete</button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+interface ChatProps {
+  selectedNames: string[]
+}
+
+export function Chat({ selectedNames }: ChatProps) {
+  const [chats, setChats] = useState<Array<{ id: number; title: string }>>([])
+  const [chatId, setChatId] = useState<number | null>(null)
+  const [messages, setMessages] = useState<Message[]>([])
+  const [question, setQuestion] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [detail, setDetail] = useState<Citation | null>(null)
+  const bottom = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    api.chats().then((r) => {
+      setChats(r.chats)
+      if (r.chats.length) setChatId(r.chats[0].id)
+    }).catch((e) => setError(String(e)))
+  }, [])
+
+  useEffect(() => {
+    if (chatId) api.messages(chatId).then((r) => setMessages(r.messages)).catch((e) => setError(String(e)))
+  }, [chatId])
+
+  useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages])
+
+  const newChat = async () => {
+    const created = await api.createChat()
+    setChats((prev) => [...prev, created.chat])
+    setChatId(created.chat.id)
+    setMessages([])
+  }
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!question.trim() || busy) return
+    if (!chatId) { await newChat(); return }
+    setBusy(true)
+    setError('')
+    const asked = question
+    setQuestion('')
+    setMessages((prev) => [...prev, { id: Date.now(), role: 'user', content: asked, status: 'Sent', citations: [] }])
+    try {
+      const result = await api.ask(chatId, asked, [])
+      setMessages(await api.messages(chatId).then((r) => r.messages))
+      if (result.service_error) setError(result.service_error)
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="panel chat">
+      <div className="panel-header">
+        <h2>Ask your documents</h2>
+        <div>
+          <select value={chatId ?? ''} onChange={(e) => setChatId(Number(e.target.value))}>
+            {chats.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+          </select>
+          <button onClick={newChat}>New chat</button>
+        </div>
+      </div>
+      {selectedNames.length > 0 && <p className="muted">Scope: all Ready documents (selection is visual in this build)</p>}
+      <div className="messages">
+        {messages.map((m) => (
+          <div key={m.id} className={`message ${m.role}`}>
+            <strong>{m.role === 'user' ? 'You' : 'Assistant'}</strong>
+            <p>{m.content}</p>
+            {m.citations.length > 0 && (
+              <div className="citations">
+                {m.citations.map((c) => (
+                  <button key={c.source_id} className="citation" onClick={() => setDetail(c)}>
+                    {c.filename} · p.{c.page_number}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+        <div ref={bottom} />
+      </div>
+      {error && <p className="error">{error}</p>}
+      <form onSubmit={send} className="ask-form">
+        <input value={question} onChange={(e) => setQuestion(e.target.value)}
+          placeholder="Ask a question about your PDFs…" disabled={busy} />
+        <button type="submit" disabled={busy}>{busy ? 'Thinking…' : 'Ask'}</button>
+      </form>
+      {detail && (
+        <div className="modal" onClick={() => setDetail(null)}>
+          <div className="modal-body" onClick={(e) => e.stopPropagation()}>
+            <h3>Source excerpt</h3>
+            <p className="muted">{detail.filename} · physical page {detail.page_number}</p>
+            <pre>{detail.excerpt}</pre>
+            <button onClick={() => setDetail(null)}>Close</button>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
