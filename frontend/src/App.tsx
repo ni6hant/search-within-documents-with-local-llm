@@ -5,16 +5,14 @@ import { Chat, Documents } from './components/Workspace'
 export default function App() {
   const [status, setStatus] = useState<Status | null>(null)
   const [selected, setSelected] = useState<number[]>([])
-  const [names, setNames] = useState<string[]>([])
   const [refreshKey, setRefreshKey] = useState(0)
 
   useEffect(() => {
     api.status().then(setStatus).catch(() => setStatus(null))
   }, [])
 
-  const toggle = (id: number, name: string) => {
+  const toggle = (id: number) => {
     setSelected((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])
-    setNames((prev) => prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name])
   }
 
   return (
@@ -34,7 +32,7 @@ export default function App() {
       </header>
       <main>
         <Documents selected={selected} onToggle={toggle} refreshKey={refreshKey} />
-        <Chat selectedNames={names} />
+        <Chat selectedIds={selected} />
       </main>
     </div>
   )

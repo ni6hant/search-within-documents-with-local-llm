@@ -9,7 +9,7 @@ function formatBytes(n: number): string {
 
 interface Props {
   selected: number[]
-  onToggle: (id: number, name: string) => void
+  onToggle: (id: number) => void
   refreshKey: number
 }
 
@@ -69,7 +69,7 @@ export function Documents({ selected, onToggle, refreshKey }: Props) {
           <li key={doc.id} className={`doc ${doc.status.toLowerCase()}`}>
             <label className="doc-select">
               <input type="checkbox" checked={selected.includes(doc.id)}
-                onChange={() => onToggle(doc.id, doc.original_name)} />
+                onChange={() => onToggle(doc.id)} />
               <span className="doc-name">{doc.original_name}</span>
             </label>
             <div className="doc-meta">
@@ -87,10 +87,10 @@ export function Documents({ selected, onToggle, refreshKey }: Props) {
 }
 
 interface ChatProps {
-  selectedNames: string[]
+  selectedIds: number[]
 }
 
-export function Chat({ selectedNames }: ChatProps) {
+export function Chat({ selectedIds }: ChatProps) {
   const [chats, setChats] = useState<Array<{ id: number; title: string }>>([])
   const [chatId, setChatId] = useState<number | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -130,7 +130,7 @@ export function Chat({ selectedNames }: ChatProps) {
     setQuestion('')
     setMessages((prev) => [...prev, { id: Date.now(), role: 'user', content: asked, status: 'Sent', citations: [] }])
     try {
-      const result = await api.ask(chatId, asked, [])
+      const result = await api.ask(chatId, asked, selectedIds)
       setMessages(await api.messages(chatId).then((r) => r.messages))
       if (result.service_error) setError(result.service_error)
     } catch (e) {
@@ -151,7 +151,7 @@ export function Chat({ selectedNames }: ChatProps) {
           <button onClick={newChat}>New chat</button>
         </div>
       </div>
-      {selectedNames.length > 0 && <p className="muted">Scope: all Ready documents (selection is visual in this build)</p>}
+      {selectedIds.length > 0 && <p className="muted">Scope: {selectedIds.length} selected document(s)</p>}
       <div className="messages">
         {messages.map((m) => (
           <div key={m.id} className={`message ${m.role}`}>
