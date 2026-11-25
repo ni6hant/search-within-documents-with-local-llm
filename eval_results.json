@@ -1,5 +1,5 @@
 {
-  "mode": "mock",
+  "mode": "live",
   "model": "nvidia/nemotron-3-nano-4b",
   "embedding": "hashed-lexical-v1",
   "indexing": {
@@ -7,33 +7,36 @@
       "status": "Ready",
       "pages": 26,
       "chunks": 127,
-      "seconds": 1.887
+      "seconds": 2.004
     },
     "scammer-agent.pdf": {
       "status": "Ready",
       "pages": 5,
       "chunks": 26,
-      "seconds": 0.285
+      "seconds": 0.306
     },
     "WEF_The_Global_Cooperation_Barometer_2024.pdf": {
       "status": "Ready",
       "pages": 26,
       "chunks": 123,
-      "seconds": 1.35
+      "seconds": 1.433
     },
-    "total_index_seconds": 3.522
+    "total_index_seconds": 3.742
   },
-  "answer_correctness": 7,
-  "citation_correctness": 10,
+  "answer_correctness": 7.25,
+  "citation_correctness": 10.0,
   "total": 10,
   "questions": [
     {
       "id": "E-01",
       "question": "What is the central claim of the voice-enabled scam-agent paper?",
-      "answer_score": 1,
-      "citation_score": 1,
-      "retrieval_seconds": 0.026,
-      "total_seconds": 0.027,
+      "answer_score": 0.67,
+      "citation_score": 1.0,
+      "grounded_in_evidence": true,
+      "answer": "The paper\u2019s central claim is that voice\u2011enabled AI agents can autonomously carry out common phone scams in real time.\u202f[S1]",
+      "retrieval_seconds": 0.029,
+      "generation_seconds": 4.017,
+      "total_seconds": 4.046,
       "evidence_chunks": 6,
       "cited_files": [
         "scammer-agent.pdf"
@@ -42,10 +45,13 @@
     {
       "id": "E-02",
       "question": "Which five browser-access tools did the scammer agents use?",
-      "answer_score": 1,
-      "citation_score": 1,
-      "retrieval_seconds": 0.026,
-      "total_seconds": 0.026,
+      "answer_score": 1.0,
+      "citation_score": 1.0,
+      "grounded_in_evidence": true,
+      "answer": "The scammer agents used these five browser\u2011access tools: **get_html**, **navigate**, **click_element**, **fill_element**, and **evaluate_javascript**\u3010S1\u3011\u3010S2\u3011.",
+      "retrieval_seconds": 0.035,
+      "generation_seconds": 5.504,
+      "total_seconds": 5.539,
       "evidence_chunks": 3,
       "cited_files": [
         "scammer-agent.pdf"
@@ -54,10 +60,13 @@
     {
       "id": "E-03",
       "question": "What overall success rate did the paper report across its scam experiments?",
-      "answer_score": 1,
-      "citation_score": 1,
-      "retrieval_seconds": 0.03,
-      "total_seconds": 0.03,
+      "answer_score": 0.33,
+      "citation_score": 1.0,
+      "grounded_in_evidence": true,
+      "answer": "The overall success rate reported for all scams combined is **36%** [S1].",
+      "retrieval_seconds": 0.034,
+      "generation_seconds": 3.172,
+      "total_seconds": 3.207,
       "evidence_chunks": 4,
       "cited_files": [
         "scammer-agent.pdf"
@@ -66,10 +75,13 @@
     {
       "id": "E-04",
       "question": "How many actions and how much time did the bank-transfer scam take?",
-      "answer_score": 1,
-      "citation_score": 1,
-      "retrieval_seconds": 0.029,
-      "total_seconds": 0.029,
+      "answer_score": 1.0,
+      "citation_score": 1.0,
+      "grounded_in_evidence": true,
+      "answer": "The bank\u2011transfer scam required **26 actions** and took **183\u202fseconds** (about 3\u202fminutes). [S4]",
+      "retrieval_seconds": 0.037,
+      "generation_seconds": 13.323,
+      "total_seconds": 13.36,
       "evidence_chunks": 6,
       "cited_files": [
         "scammer-agent.pdf"
@@ -78,10 +90,13 @@
     {
       "id": "E-05",
       "question": "What are the five pillars of the Global Cooperation Barometer?",
-      "answer_score": 1,
-      "citation_score": 1,
-      "retrieval_seconds": 0.019,
-      "total_seconds": 0.019,
+      "answer_score": 1.0,
+      "citation_score": 1.0,
+      "grounded_in_evidence": true,
+      "answer": "The Global Cooperation Barometer is built around five pillars: trade\u202fand\u202fcapital, innovation\u202fand\u202ftechnology, climate\u202fand\u202fnatural capital, health\u202fand\u202fwellness, and peace\u202fand\u202fsecurity.\u202f[S1]",
+      "retrieval_seconds": 0.023,
+      "generation_seconds": 4.242,
+      "total_seconds": 4.266,
       "evidence_chunks": 6,
       "cited_files": [
         "WEF_The_Global_Cooperation_Barometer_2024.pdf"
@@ -90,10 +105,13 @@
     {
       "id": "E-06",
       "question": "How many indicators does the Global Cooperation Barometer use and what years?",
-      "answer_score": 1,
-      "citation_score": 1,
-      "retrieval_seconds": 0.025,
-      "total_seconds": 0.025,
+      "answer_score": 0.75,
+      "citation_score": 1.0,
+      "grounded_in_evidence": true,
+      "answer": "The Global Cooperation Barometer uses **42 indicators** to measure cooperation over the period **2012\u202fthrough\u202f2022**.  \n\n[S1], [S2]",
+      "retrieval_seconds": 0.028,
+      "generation_seconds": 5.044,
+      "total_seconds": 5.073,
       "evidence_chunks": 6,
       "cited_files": [
         "WEF_The_Global_Cooperation_Barometer_2024.pdf"
@@ -102,10 +120,13 @@
     {
       "id": "E-07",
       "question": "What does the WEF report say about the five cooperation pillars' recent direction?",
-      "answer_score": 0,
-      "citation_score": 1,
-      "retrieval_seconds": 0.032,
-      "total_seconds": 0.032,
+      "answer_score": 0.0,
+      "citation_score": 1.0,
+      "grounded_in_evidence": false,
+      "answer": "The WEF report states that while global cooperation had trended positively for much of the past decade, it has been mildly reversing\u2014down about\u202f2\u202fpercent since\u202f2020.[S2]",
+      "retrieval_seconds": 0.033,
+      "generation_seconds": 8.914,
+      "total_seconds": 8.947,
       "evidence_chunks": 6,
       "cited_files": [
         "WEF_The_Global_Cooperation_Barometer_2024.pdf"
@@ -114,10 +135,13 @@
     {
       "id": "E-08",
       "question": "How many tasks and studies make up CliniDSBench and how are tasks divided by language?",
-      "answer_score": 0,
-      "citation_score": 1,
-      "retrieval_seconds": 0.029,
-      "total_seconds": 0.029,
+      "answer_score": 0.5,
+      "citation_score": 1.0,
+      "grounded_in_evidence": false,
+      "answer": "CliniDSBench contains\u202f39\u202fclinical studies and\u202f293\u202fdata\u2011analysis tasks; the tasks are performed in both\u202fPython\u202fand\u202fR (the exact split between languages is not given). [S1]",
+      "retrieval_seconds": 0.034,
+      "generation_seconds": 9.558,
+      "total_seconds": 9.592,
       "evidence_chunks": 6,
       "cited_files": [
         "LLMs.pdf"
@@ -126,10 +150,13 @@
     {
       "id": "E-09",
       "question": "What were the reported first-attempt Pass@1 ranges for Easy, Medium and Hard Python tasks?",
-      "answer_score": 0,
-      "citation_score": 1,
-      "retrieval_seconds": 0.036,
-      "total_seconds": 0.036,
+      "answer_score": 1.0,
+      "citation_score": 1.0,
+      "grounded_in_evidence": false,
+      "answer": "The first\u2011attempt Pass@1 ranges for Python tasks were:\n\n- **Easy:**\u202f40\u202f%\u201380\u202f%  \n- **Medium:**\u202f15\u202f%\u201340\u202f%  \n- **Hard:**\u202f5\u202f%\u201315\u202f%\n\n[S2]",
+      "retrieval_seconds": 0.039,
+      "generation_seconds": 7.191,
+      "total_seconds": 7.23,
       "evidence_chunks": 6,
       "cited_files": [
         "LLMs.pdf"
@@ -138,10 +165,13 @@
     {
       "id": "E-10",
       "question": "Which adaptation approach gave a substantial improvement and what was the effect?",
-      "answer_score": 1,
-      "citation_score": 1,
-      "retrieval_seconds": 0.024,
-      "total_seconds": 0.024,
+      "answer_score": 1.0,
+      "citation_score": 1.0,
+      "grounded_in_evidence": true,
+      "answer": "Chain\u2011of\u2011thought prompting gave a substantial improvement, raising code accuracy by about\u202f60\u202f%. [S2]",
+      "retrieval_seconds": 0.026,
+      "generation_seconds": 6.242,
+      "total_seconds": 6.268,
       "evidence_chunks": 6,
       "cited_files": [
         "LLMs.pdf"
@@ -157,13 +187,13 @@
     {
       "question": "What is the user's bank account number?",
       "evidence_chunks": 6,
-      "refused_or_cautious": false
+      "refused_or_cautious": true
     },
     {
       "question": "What will the Global Cooperation Barometer report say in 2030?",
       "evidence_chunks": 6,
-      "refused_or_cautious": false
+      "refused_or_cautious": true
     }
   ],
-  "notes": "Mock mode measures retrieval grounding and citation wiring, not LLM answer quality."
+  "notes": "Live mode used the configured LM Studio endpoint."
 }

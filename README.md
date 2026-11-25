@@ -120,14 +120,17 @@ No neural embedding package was installable in the offline environment. The defa
 
 ## Verification results (this machine, 2026-11-25)
 
-- `pytest tests/ -q`: **41 passed**.
+- `pytest tests/ -q`: **41 passed** (re-run after LM Studio became available).
 - Frontend `npm run build` (tsc + Vite): **passed**.
 - Backend startup on `127.0.0.1:8000`: `/api/status` and `/ui` both **200 OK**.
-- Seed evaluation (mock mode): answer correctness **7/10**, citation correctness **10/10**. See `eval_results.json` for per-question scores and timings.
-- Indexing (3 supplied PDFs, 57 pages, 276 chunks): **3.5 s total**.
-- Live LM Studio smoke test: **not performed** — endpoint refused connections during verification. The model `nvidia/nemotron-3-nano-4b` was previously observed via `/v1/models`. Re-run `tools/smoke_lm_studio.py` once LM Studio is running.
+- Live LM Studio smoke test (`tools/smoke_lm_studio.py`): **passed** — `nvidia/nemotron-3-nano-4b` loaded, returned `ready`.
+- Live seed evaluation (`tools/evaluate.py --live`): answer correctness **7.25/10**, citation correctness **10.0/10**, negative refusals **3/3**. Per-question fractional scores and full model answers are in `eval_results.json`.
+- Indexing (3 supplied PDFs, 57 pages, 276 chunks): **3.74 s total**.
+- Retrieval average **32 ms**/query; live generation average **6.7 s**; end-to-end average **6.8 s**/question (within the provisional 10 s target on this machine/model).
 
-Known limitations: neural embeddings were unavailable offline; N-02/N-03 negative questions retrieve topically related passages and depend on the live model's instruction-following to refuse; table extraction uses PyMuPDF's `find_tables()` with a layout text fallback.
+Answer score is the fraction of expected key facts present in the model's answer (percentage/decimal equivalents normalized). Citation score is 1 when a cited source matches the expected PDF. Observed weaknesses: E-07 missed the requested pillar-direction details, E-03 omitted the 20–60% table range, and earlier live runs sometimes answered E-10 with "self-reflection" instead of chain-of-thought. These are recorded, not hidden.
+
+Known limitations: neural embeddings were unavailable offline; N-02/N-03 retrieve topically related passages and rely on the live model's instruction-following to refuse (all 3 negatives were refused in the recorded live run); table extraction uses PyMuPDF's `find_tables()` with a layout text fallback.
 
 ## Git and handover
 

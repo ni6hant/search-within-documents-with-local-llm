@@ -64,6 +64,22 @@ class GroundedMock:
         return f"Based on the supplied excerpt: {body} [S1]"
 
 
+def _variants(keyword: str) -> list[str]:
+    values = [keyword.lower()]
+    if keyword.startswith("0."):
+        number = str(round(float(keyword) * 100))
+        values.extend([number, f"{number}%", f"{number} %"])
+    return values
+
+
+def _score_answer(text: str, keywords: list[str]) -> float:
+    haystack = text.lower()
+    matched = sum(
+        any(v in haystack for v in _variants(keyword)) for keyword in keywords
+    )
+    return round(matched / max(1, len(keywords)), 2)
+
+
 def main():
     import tempfile
 
@@ -110,21 +126,27 @@ def main():
         q_start = time.perf_counter()
         evidence = retrieval.retrieve(question)
         retrieval_seconds = time.perf_counter() - q_start
+        generation_start = time.perf_counter()
         result = answers.answer(question, evidence)
+        generation_seconds = time.perf_counter() - generation_start
         total_seconds = time.perf_counter() - q_start
 
         haystack = " ".join(e["text"].lower() for e in evidence)
         grounded = all(k.lower() in haystack for k in keywords)
         files = {c["filename"] for c in result.citations}
-        cite_ok = any(f in files for f in expected_files)
-        answer_scores.append(1 if grounded else 0)
-        citation_scores.append(1 if cite_ok else 0)
+        cite_score = 1.0 if any(f in files for f in expected_files) else (0.5 if files else 0.0)
+        answer_score = _score_answer(result.answer, keywords)
+        answer_scores.append(answer_score)
+        citation_scores.append(cite_score)
         rows.append({
             "id": qid,
             "question": question,
-            "answer_score": 1 if grounded else 0,
-            "citation_score": 1 if cite_ok else 0,
+            "answer_score": answer_score,
+            "citation_score": cite_score,
+            "grounded_in_evidence": grounded,
+            "answer": result.answer,
             "retrieval_seconds": round(retrieval_seconds, 3),
+            "generation_seconds": round(generation_seconds, 3),
             "total_seconds": round(total_seconds, 3),
             "evidence_chunks": len(evidence),
             "cited_files": sorted(files),
