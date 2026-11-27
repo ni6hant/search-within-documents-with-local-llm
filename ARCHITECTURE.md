@@ -1,3 +1,5 @@
+> **Created with Agentic AI: Beam Free**
+
 # Technical Architecture
 
 ## 1. Architecture goals

@@ -1,3 +1,5 @@
+> **Created with Agentic AI: Beam Free**
+
 # Master Agentic Coding Prompt — Local PDF Intelligence
 
 You are the autonomous senior software engineer responsible for implementing **Local PDF Intelligence**, a single-user, local-first PDF Retrieval-Augmented Generation (RAG) application.

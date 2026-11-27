@@ -1,3 +1,5 @@
+> **Created with Agentic AI: Beam Free**
+
 # Implementation Plan
 
 ## Guiding approach

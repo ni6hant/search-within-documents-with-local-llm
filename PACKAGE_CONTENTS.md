@@ -1,3 +1,5 @@
+> **Created with Agentic AI: Beam Free**
+
 # Package contents
 
 - `README.md` — project overview and scope

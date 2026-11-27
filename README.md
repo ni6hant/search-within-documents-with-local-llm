@@ -1,3 +1,5 @@
+> **Created with Agentic AI: Beam Free**
+
 # Local PDF Intelligence
 
 A single-user, local-first Retrieval-Augmented Generation (RAG) application for asking natural-language questions across a persistent collection of PDF documents.
@@ -53,6 +55,17 @@ copy .env.example .env
 Keep a terminal with LM Studio running and the `nvidia/nemotron-3-nano-4b` model loaded. The application reuses that server; if it is offline, uploads/indexing still work and answers return a retryable service error.
 
 ## Start the application
+
+### One-click (recommended)
+
+Double-click `run.bat`. It will:
+
+1. Start the LM Studio application if it is not already running.
+2. Start the LM Studio local server on port `1234` and load `nvidia/nemotron-3-nano-4b`.
+3. Start the FastAPI backend on `http://127.0.0.1:8000`.
+4. Start the Vite frontend on `http://localhost:5173` and open it in the browser.
+
+### Manual (two terminals)
 
 Backend (terminal 1):
 
