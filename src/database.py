@@ -372,10 +372,15 @@ class Database:
 
     def get_citations(self, message_id: int) -> list[dict[str, Any]]:
         with self.connection() as conn:
-            return [dict(r) for r in conn.execute(
-                "SELECT * FROM message_citations WHERE message_id=? ORDER BY citation_order",
+            rows = conn.execute(
+                "SELECT mc.message_id, mc.chunk_id, mc.source_id, mc.citation_order, "
+                "c.original_name AS filename, c.page_number, c.text AS excerpt "
+                "FROM message_citations mc "
+                "LEFT JOIN chunks c ON c.id = mc.chunk_id "
+                "WHERE mc.message_id=? ORDER BY mc.citation_order",
                 (message_id,),
-            ).fetchall()]
+            ).fetchall()
+            return [dict(r) for r in rows]
 
     # Jobs
     def create_job(self, document_id: int) -> int:
