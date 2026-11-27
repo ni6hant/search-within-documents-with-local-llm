@@ -28,7 +28,8 @@ export interface Message {
 
 export interface Status {
   backend: string
-  lm_studio: { connected: boolean; configured_model: string; model_loaded: boolean; error?: string }
+  llm: { connected: boolean; configured_model: string; model_loaded: boolean; error?: string }
+  active_llm: { provider: string; model: string }
   embedding: { model: string; device: string; available: boolean; neural: boolean }
   documents_ready: number
   pending_jobs: number
@@ -69,4 +70,11 @@ export const api = {
     body: JSON.stringify({ question, document_ids: documentIds.length ? documentIds : null }),
   }),
   deleteDocument: (id: number) => request<{ deleted: number }>(`/documents/${id}`, { method: 'DELETE' }),
+  llmProviders: () => request<{ providers: Array<{ provider: string; connected: boolean; models: string[]; error?: string }> }>('/api/llm/providers'),
+  llmActive: () => request<{ active: { provider: string; model: string }; health: { connected: boolean; model_loaded: boolean } }>('/api/llm/active'),
+  llmSelect: (provider: string, model: string) => request<{ active: { provider: string; model: string } }>('/api/llm/active', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider, model }),
+  }),
 }

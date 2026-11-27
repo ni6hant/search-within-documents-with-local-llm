@@ -10,6 +10,7 @@ from tests.conftest import index_document
 class FakeClient:
     def __init__(self, reply="The answer is in the document [S1]."):
         self.reply = reply
+        self._active = {"provider": "lm_studio", "model": "nvidia/nemotron-3-nano-4b", "base_url": "http://127.0.0.1:1234/v1"}
 
     def complete(self, messages):
         return self.reply
@@ -17,10 +18,21 @@ class FakeClient:
     def health_check(self):
         return {
             "connected": True,
+            "provider": "lm_studio",
             "configured_model": "nvidia/nemotron-3-nano-4b",
             "available_models": ["nvidia/nemotron-3-nano-4b"],
             "model_loaded": True,
         }
+
+    def active(self):
+        return dict(self._active)
+
+    def set_active(self, provider, model, base_url=None):
+        self._active = {"provider": provider, "model": model, "base_url": base_url or "http://127.0.0.1:1234/v1"}
+
+    @staticmethod
+    def detect_providers():
+        return [{"provider": "lm_studio", "connected": True, "models": ["nvidia/nemotron-3-nano-4b"], "base_url": "http://127.0.0.1:1234/v1"}]
 
 
 @pytest.fixture

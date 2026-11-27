@@ -99,7 +99,9 @@ def status() -> dict[str, Any]:
         "database": str(db.db_path),
         "documents_ready": len(db.list_ready_documents()),
         "pending_jobs": worker.pending(),
+        "llm": lm,
         "lm_studio": lm,
+        "active_llm": llm.active(),
         "embedding": {
             "model": embedder.model_name,
             "device": embedder.device,
@@ -114,6 +116,33 @@ def status() -> dict[str, Any]:
             "context_budget_chars": settings.context_budget_chars,
         },
     }
+
+
+@app.get("/api/llm/providers")
+def llm_providers() -> dict[str, Any]:
+    return {"providers": LLMClient.detect_providers()}
+
+
+@app.get("/api/llm/active")
+def llm_active() -> dict[str, Any]:
+    return {"active": llm.active(), "health": llm.health_check()}
+
+
+class LLMSelect(BaseModel):
+    provider: str
+    model: str
+
+
+@app.post("/api/llm/active")
+def llm_select(payload: LLMSelect) -> dict[str, Any]:
+    providers = LLMClient.detect_providers()
+    match = next((p for p in providers if p["provider"] == payload.provider), None)
+    if not match or not match["connected"]:
+        raise HTTPException(status_code=400, detail=f"Provider {payload.provider} is not reachable")
+    if payload.model not in match["models"]:
+        raise HTTPException(status_code=400, detail=f"Model {payload.model} is not served by {payload.provider}")
+    llm.set_active(payload.provider, payload.model, match["base_url"])
+    return {"active": llm.active(), "health": llm.health_check()}
 
 
 @app.post("/documents")
