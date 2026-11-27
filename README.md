@@ -89,7 +89,7 @@ Copy `.env.example` to `.env` and adjust. Key values:
 |---|---|---|
 | `LM_STUDIO_BASE_URL` | `http://127.0.0.1:1234/v1` | OpenAI-compatible LM Studio endpoint (loopback enforced) |
 | `LM_STUDIO_MODEL_ID` | `nvidia/nemotron-3-nano-4b` | Served model ID |
-| `UPLOAD_MAX_FILE_SIZE_BYTES` | `20971520` | Per-file limit (20 MiB) |
+| `UPLOAD_MAX_FILE_SIZE_BYTES` | `0` | Per-file limit in bytes; `0` disables the limit |
 | `INDEX_WORKER_COUNT` | `1` | Bounded background indexing threads |
 | `CHUNK_SIZE_CHARS` / `CHUNK_OVERLAP_CHARS` | `900` / `150` | Page-local chunking |
 | `RETRIEVAL_TOP_K` / `CONTEXT_BUDGET_CHARS` | `6` / `9000` | Evidence bounding |

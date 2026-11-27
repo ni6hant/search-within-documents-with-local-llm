@@ -42,7 +42,7 @@ class DocumentProcessor:
         size = path.stat().st_size
         if size == 0:
             return False, "File is empty"
-        if size > self.settings.upload_max_file_size_bytes:
+        if self.settings.upload_max_file_size_bytes and size > self.settings.upload_max_file_size_bytes:
             limit = self.settings.upload_max_file_size_bytes // (1024 * 1024)
             return False, f"File is {size} bytes; limit is {limit} MiB"
         if not self.extractor.is_pdf_valid(path):

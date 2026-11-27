@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     db_path: Path = Path("db/local_pdf_intelligence.db")
     logs_dir: Path = Path("logs")
 
-    upload_max_file_size_bytes: int = 20 * 1024 * 1024
+    upload_max_file_size_bytes: int = 0
     index_worker_count: int = 1
 
     embedding_model_name: str = "hashed-lexical-v1"
