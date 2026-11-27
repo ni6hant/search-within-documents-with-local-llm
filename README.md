@@ -13,7 +13,7 @@ Finding precise information across several PDFs is time-consuming. The applicati
 ## Features
 
 - PDF-only multi-file upload (up to 50 per batch), each file independently validated and reported.
-- Configurable per-file size limit (20 MiB default), magic-byte/parseability checks, duplicate detection by SHA-256.
+- Configurable per-file size limit (disabled by default; set `UPLOAD_MAX_FILE_SIZE_BYTES` to enforce one), magic-byte/parseability checks, duplicate detection by SHA-256.
 - Background indexing with bounded concurrency; documents move `Processing` → `Ready`/`Failed`.
 - Page-aware chunking; every chunk carries document ID, original filename, physical page number and offsets.
 - Hybrid retrieval: SQLite FTS5 lexical search plus cosine similarity over local vectors, fused by reciprocal-rank fusion.
