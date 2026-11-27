@@ -92,7 +92,7 @@ Copy `.env.example` to `.env` and adjust. Key values:
 | `UPLOAD_MAX_FILE_SIZE_BYTES` | `0` | Per-file limit in bytes; `0` disables the limit |
 | `INDEX_WORKER_COUNT` | `1` | Bounded background indexing threads |
 | `CHUNK_SIZE_CHARS` / `CHUNK_OVERLAP_CHARS` | `900` / `150` | Page-local chunking |
-| `RETRIEVAL_TOP_K` / `CONTEXT_BUDGET_CHARS` | `6` / `9000` | Evidence bounding |
+| `RETRIEVAL_TOP_K` / `CONTEXT_BUDGET_CHARS` | `8` / `18000` | Evidence bounding (chars; raise for longer answers) |
 | `EMBEDDING_MODEL_NAME` | `hashed-lexical-v1` | Offline deterministic fallback embedder |
 | `BIND_ADDRESS` / `BIND_PORT` | `127.0.0.1` / `8000` | Loopback-only server |
 

@@ -18,7 +18,7 @@ Rules:
 - Use only facts present in the excerpts. Do not use model pretraining or general knowledge.
 - If the excerpts do not contain the answer, reply with exactly: I could not find this in your documents.
 - Cite evidence using only the supplied source IDs, like [S1] or [S2]. Never invent a source ID, filename, or page number.
-- Keep the answer concise. Distinguish explicit facts from cautious inference.
+- Be thorough and complete: cover all relevant facts found in the excerpts. Distinguish explicit facts from cautious inference.
 - Do not fabricate quotes, statistics, or page numbers.
 """
 

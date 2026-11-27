@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     lm_studio_base_url: str = "http://127.0.0.1:1234/v1"
     lm_studio_model_id: str = "nvidia/nemotron-3-nano-4b"
     lm_studio_timeout_seconds: float = 120.0
-    lm_studio_max_tokens: int = 768
+    lm_studio_max_tokens: int = 2048
     lm_studio_temperature: float = 0.2
 
     data_dir: Path = Path("data/pdfs")
@@ -30,8 +30,8 @@ class Settings(BaseSettings):
     chunk_size_chars: int = 900
     chunk_overlap_chars: int = 150
 
-    retrieval_top_k: int = 6
-    context_budget_chars: int = 9000
+    retrieval_top_k: int = 8
+    context_budget_chars: int = 18000
     retrieval_min_score: float = 0.0
 
     bind_address: str = "127.0.0.1"
