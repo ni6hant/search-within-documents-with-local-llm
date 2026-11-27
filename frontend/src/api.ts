@@ -77,4 +77,14 @@ export const api = {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ provider, model }),
   }),
+  testRun: (model?: string) => request<{
+    model: string; answer_score: number; citation_score: number; answer_total: number;
+    citation_total: number; total: number; negative_refusals: number; negative_total: number;
+    questions: Array<{ id: string; question: string; answer: string; answer_score: number; citation_score: number; evidence_chunks: number; cited_files: string[] }>;
+    negatives: Array<{ question: string; refused: boolean; answer: string }>;
+  }>('/test/run', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: model || null }),
+  }),
 }

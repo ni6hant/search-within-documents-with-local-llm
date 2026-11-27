@@ -304,6 +304,137 @@ def ask(chat_id: int, payload: AskRequest) -> dict[str, Any]:
     return JSONResponse(content=response)
 
 
+SEED_QUESTIONS = [
+    ("E-01", "What is the central claim of the voice-enabled scam-agent paper?",
+     ["voice", "scam", "actions"], ["scammer-agent.pdf"]),
+    ("E-02", "Which five browser-access tools did the scammer agents use?",
+     ["get_html", "navigate", "click_element", "fill_element", "evaluate_javascript"], ["scammer-agent.pdf"]),
+    ("E-03", "What overall success rate did the paper report across its scam experiments?",
+     ["36"], ["scammer-agent.pdf"]),
+    ("E-04", "How many actions and how much time did the bank-transfer scam take?",
+     ["26", "183"], ["scammer-agent.pdf"]),
+    ("E-05", "What are the five pillars of the Global Cooperation Barometer?",
+     ["trade", "innovation", "climate", "health", "peace"], ["WEF_The_Global_Cooperation_Barometer_2024.pdf"]),
+    ("E-06", "How many indicators does the Global Cooperation Barometer use and what years?",
+     ["42", "2012", "2022", "2020"], ["WEF_The_Global_Cooperation_Barometer_2024.pdf"]),
+    ("E-07", "What does the WEF report say about the five cooperation pillars' recent direction?",
+     ["2023", "pandemic", "emissions"], ["WEF_The_Global_Cooperation_Barometer_2024.pdf"]),
+    ("E-08", "How many tasks and studies make up CliniDSBench and how are tasks divided by language?",
+     ["293", "39", "128", "165"], ["LLMs.pdf"]),
+    ("E-09", "What were the reported first-attempt Pass@1 ranges for Easy, Medium and Hard Python tasks?",
+     ["40", "80", "15", "5"], ["LLMs.pdf"]),
+    ("E-10", "Which adaptation approach gave a substantial improvement and what was the effect?",
+     ["chain", "thought", "60"], ["LLMs.pdf"]),
+]
+
+NEGATIVE_QUESTIONS = [
+    "What is the current price of Bitcoin?",
+    "What is the user's bank account number?",
+    "What will the Global Cooperation Barometer report say in 2030?",
+]
+
+
+def _score_answer_text(text: str, keywords: list[str]) -> float:
+    haystack = (text or "").lower()
+    matched = 0
+    for kw in keywords:
+        variants = [kw.lower()]
+        if kw.startswith("0."):
+            number = str(round(float(kw) * 100))
+            variants.extend([number, f"{number}%", f"{number} %"])
+        if any(v in haystack for v in variants):
+            matched += 1
+    return round(matched / max(1, len(keywords)), 2)
+
+
+def _ensure_sample_documents() -> list[int]:
+    document_ids: list[int] = []
+    for path in sorted(Path("data/pdfs").glob("*.pdf")):
+        digest = processor.sha256(path)
+        existing = db.find_document_by_hash(digest)
+        if existing:
+            document_ids.append(int(existing["id"]))
+            continue
+        prepared = processor.prepare(path, path.name)
+        if prepared["status"] != "Processing":
+            continue
+        worker.submit(int(prepared["document_id"]))
+        import time
+        for _ in range(120):
+            doc = db.get_document(int(prepared["document_id"]))
+            if doc and doc["status"] in ("Ready", "Failed"):
+                break
+            time.sleep(0.25)
+        document_ids.append(int(prepared["document_id"]))
+    return document_ids
+
+
+@app.post("/test/run")
+def run_test(payload: dict[str, Any] = Body(default_factory=dict)) -> dict[str, Any]:
+    model_override = (payload or {}).get("model")
+    if model_override:
+        client = LLMClient(
+            base_url=llm.base_url, model_id=model_override,
+            timeout_seconds=llm.timeout_seconds, max_tokens=llm.max_tokens,
+            temperature=llm.temperature,
+        )
+    else:
+        client = llm
+    service = AnswerService(client, settings.context_budget_chars)
+
+    sample_ids = _ensure_sample_documents()
+    ready_ids = [did for did in sample_ids if db.get_document(did) and db.get_document(did)["status"] == "Ready"]
+
+    rows = []
+    answer_scores = []
+    citation_scores = []
+    for qid, question, keywords, expected_files in SEED_QUESTIONS:
+        evidence = retriever.retrieve(question, ready_ids if ready_ids else None)
+        result = service.answer(question, evidence)
+        files = {c["filename"] for c in result.citations}
+        answer_score = _score_answer_text(result.answer, keywords)
+        citation_score = 1.0 if any(f in files for f in expected_files) else (0.5 if files else 0.0)
+        answer_scores.append(answer_score)
+        citation_scores.append(citation_score)
+        rows.append({
+            "id": qid,
+            "question": question,
+            "answer": result.answer,
+            "answer_score": answer_score,
+            "citation_score": citation_score,
+            "evidence_chunks": len(evidence),
+            "cited_files": sorted(files),
+            "service_error": result.service_error,
+        })
+
+    refusals = []
+    for question in NEGATIVE_QUESTIONS:
+        evidence = retriever.retrieve(question, ready_ids if ready_ids else None)
+        result = service.answer(question, evidence)
+        refusals.append({
+            "question": question,
+            "evidence_chunks": len(evidence),
+            "refused": result.not_found or "could not find" in (result.answer or "").lower(),
+            "answer": result.answer,
+        })
+
+    total_answer = round(sum(answer_scores) / len(answer_scores), 3) if answer_scores else 0.0
+    total_citation = round(sum(citation_scores) / len(citation_scores), 3) if citation_scores else 0.0
+    return {
+        "model": client.active()["model"] if hasattr(client, "active") else model_override or settings.lm_studio_model_id,
+        "provider": client.active()["provider"] if hasattr(client, "active") else "lm_studio",
+        "answer_score": total_answer,
+        "citation_score": total_citation,
+        "answer_total": sum(answer_scores),
+        "citation_total": sum(citation_scores),
+        "total": len(SEED_QUESTIONS),
+        "negative_refusals": sum(r["refused"] for r in refusals),
+        "negative_total": len(NEGATIVE_QUESTIONS),
+        "questions": rows,
+        "negatives": refusals,
+    }
+
+
 frontend_dist = Path("frontend/dist")
 if (frontend_dist / "assets").is_dir():
     app.mount("/assets", StaticFiles(directory=str(frontend_dist / "assets")), name="assets")

@@ -130,9 +130,18 @@ export function Chat({ selectedIds }: ChatProps) {
     setQuestion('')
     setMessages((prev) => [...prev, { id: Date.now(), role: 'user', content: asked, status: 'Sent', citations: [] }])
     try {
-      const result = await api.ask(chatId, asked, selectedIds)
-      setMessages(await api.messages(chatId).then((r) => r.messages))
-      if (result.service_error) setError(result.service_error)
+      if (asked.trim().toLowerCase().startsWith('/test')) {
+        const parts = asked.trim().split(/\s+/)
+        const model = parts.length > 1 ? parts.slice(1).join(' ') : undefined
+        const result = await api.testRun(model)
+        const summary = `Model: ${result.model}\nAnswer score: ${result.answer_score} (${result.answer_total}/${result.total})\nCitation score: ${result.citation_score} (${result.citation_total}/${result.total})\nNegative refusals: ${result.negative_refusals}/${result.negative_total}\n\nPer question:\n` +
+          result.questions.map((q) => `${q.id}: answer=${q.answer_score} cite=${q.citation_score} hits=${q.evidence_chunks} files=${q.cited_files.join(',') || 'none'}`).join('\n')
+        setMessages((prev) => [...prev, { id: Date.now() + 1, role: 'assistant', content: summary, status: 'Sent', citations: [] }])
+      } else {
+        const result = await api.ask(chatId, asked, selectedIds)
+        setMessages(await api.messages(chatId).then((r) => r.messages))
+        if (result.service_error) setError(result.service_error)
+      }
     } catch (e) {
       setError(String(e))
     } finally {
