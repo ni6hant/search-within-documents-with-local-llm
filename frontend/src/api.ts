@@ -79,6 +79,41 @@ export const api = {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ provider, model }),
   }),
+  testAll: async (onProgress?: (event: any) => void, signal?: AbortSignal) => {
+    const response = await fetch(`${API}/test/all`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+      signal,
+    })
+    if (!response.ok || !response.body) {
+      let detail = `HTTP ${response.status}`
+      try { detail = (await response.json()).detail || detail } catch { /* ignore */ }
+      throw new Error(detail)
+    }
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let final: any = null
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\\n')
+      buffer = lines.pop() || ''
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (!trimmed.startsWith('data:')) continue
+        try {
+          const event = JSON.parse(trimmed.slice(5).trim())
+          if (event.type === 'all_done') final = event
+          else onProgress?.(event)
+        } catch { /* ignore malformed */ }
+      }
+    }
+    if (!final) throw new Error('Test-all stream ended without a result')
+    return final
+  },
   testRun: async (model?: string, onProgress?: (event: any) => void, signal?: AbortSignal) => {
     const response = await fetch(`${API}/test/run`, {
       method: 'POST',

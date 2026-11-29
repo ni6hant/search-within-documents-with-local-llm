@@ -1,7 +1,10 @@
 """Local PDF Intelligence HTTP API (loopback only by default)."""
 
 import logging
+import os
+import subprocess
 import threading
+import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -474,6 +477,153 @@ def run_test(payload: dict[str, Any] = Body(default_factory=dict)):
             "negatives": refusals,
         }
         yield emit(final)
+
+    return StreamingResponse(stream(), media_type="text/event-stream")
+
+
+LMS_PATH = r"C:\Users\ni6hant\.lmstudio\bin\lms.exe"
+MODEL_LOAD_TIMEOUT = 300
+
+
+def _lms_available():
+    return os.path.exists(LMS_PATH)
+
+
+def _run_lms(args, timeout=120):
+    try:
+        completed = subprocess.run(
+            [LMS_PATH] + args, capture_output=True, text=True, timeout=timeout,
+        )
+        return completed.returncode == 0, (completed.stdout + "\n" + completed.stderr).strip()
+    except Exception as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+
+
+def _wait_for_model(model_id, timeout=90):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            import httpx
+            r = httpx.get(f"{llm.base_url}/models", timeout=5.0)
+            if r.status_code == 200:
+                ids = [m.get("id") for m in r.json().get("data", [])]
+                if model_id in ids:
+                    return True
+        except Exception:
+            pass
+        time.sleep(2)
+    return False
+
+
+@app.post("/test/all")
+def run_test_all():
+    def stream():
+        import json as _json
+        import time as _time
+
+        def emit(obj):
+            return "data: " + _json.dumps(obj) + "\n\n"
+
+        if not _lms_available():
+            yield emit({"type": "error", "message": "lms CLI not found; cannot manage LM Studio models."})
+            return
+
+        original = llm.active()
+        providers = LLMClient.detect_providers()
+        lm = next((p for p in providers if p["provider"] == "lm_studio"), None)
+        if not lm or not lm["connected"]:
+            yield emit({"type": "error", "message": "LM Studio is not reachable."})
+            return
+
+        models = [m for m in lm["models"] if "embed" not in m.lower()]
+        if not models:
+            yield emit({"type": "error", "message": "No LLM models found in LM Studio."})
+            return
+
+        yield emit({"type": "status", "message": f"Found {len(models)} models. Indexing sample PDFs once..."})
+        sample_ids = _ensure_sample_documents()
+        ready_ids = [did for did in sample_ids
+                     if db.get_document(did) and db.get_document(did)["status"] == "Ready"]
+
+        results = []
+        for index, model_id in enumerate(models, start=1):
+            yield emit({
+                "type": "model_start", "current": index, "total": len(models),
+                "model": model_id, "message": f"Unloading all models, then loading {model_id}...",
+            })
+
+            _run_lms(["unload", "--all", "-y"], timeout=120)
+            _time.sleep(2)
+            ok, output = _run_lms(["load", model_id, "-y", "--auto"], timeout=MODEL_LOAD_TIMEOUT)
+            if not ok:
+                yield emit({"type": "model_error", "model": model_id, "error": f"load failed: {output[:300]}"})
+                results.append({"model": model_id, "error": f"load failed: {output[:200]}", "answer_score": 0, "citation_score": 0, "negative_refusals": 0})
+                continue
+
+            if not _wait_for_model(model_id, timeout=90):
+                yield emit({"type": "model_error", "model": model_id, "error": "model did not become available"})
+                results.append({"model": model_id, "error": "not available after load", "answer_score": 0, "citation_score": 0, "negative_refusals": 0})
+                continue
+
+            llm.set_active("lm_studio", model_id, lm["base_url"])
+            service = AnswerService(llm, settings.context_budget_chars)
+
+            yield emit({"type": "model_ready", "model": model_id, "message": f"Running seed questions on {model_id}..."})
+
+            answer_scores = []
+            citation_scores = []
+            rows = []
+            for qid, question, keywords, expected_files in SEED_QUESTIONS:
+                yield emit({"type": "progress", "model": model_id, "id": qid, "question": question})
+                try:
+                    evidence = retriever.retrieve(question, ready_ids if ready_ids else None)
+                    result = service.answer(question, evidence)
+                    files = {c["filename"] for c in result.citations}
+                    answer_score = _score_answer_text(result.answer, keywords)
+                    citation_score = 1.0 if any(f in files for f in expected_files) else (0.5 if files else 0.0)
+                    answer_scores.append(answer_score)
+                    citation_scores.append(citation_score)
+                    rows.append({"id": qid, "answer_score": answer_score, "citation_score": citation_score})
+                except Exception as exc:
+                    yield emit({"type": "question_error", "model": model_id, "id": qid, "error": f"{type(exc).__name__}: {exc}"})
+                    answer_scores.append(0.0)
+                    citation_scores.append(0.0)
+
+            refusals = 0
+            for question in NEGATIVE_QUESTIONS:
+                try:
+                    evidence = retriever.retrieve(question, ready_ids if ready_ids else None)
+                    result = service.answer(question, evidence)
+                    if result.not_found or "could not find" in (result.answer or "").lower():
+                        refusals += 1
+                except Exception:
+                    pass
+
+            summary = {
+                "model": model_id,
+                "answer_score": round(sum(answer_scores) / len(answer_scores), 3) if answer_scores else 0.0,
+                "citation_score": round(sum(citation_scores) / len(citation_scores), 3) if citation_scores else 0.0,
+                "answer_total": sum(answer_scores),
+                "citation_total": sum(citation_scores),
+                "total": len(SEED_QUESTIONS),
+                "negative_refusals": refusals,
+                "negative_total": len(NEGATIVE_QUESTIONS),
+                "questions": rows,
+            }
+            results.append(summary)
+            yield emit({"type": "model_done", "result": summary})
+
+        try:
+            _run_lms(["unload", "--all", "-y"], timeout=120)
+            _time.sleep(2)
+            _run_lms(["load", original["model"], "-y", "--auto"], timeout=MODEL_LOAD_TIMEOUT)
+            _wait_for_model(original["model"], timeout=90)
+            llm.set_active(original["provider"], original["model"], original["base_url"])
+        except Exception:
+            pass
+
+        results.sort(key=lambda r: (r.get("answer_score", 0), r.get("citation_score", 0)), reverse=True)
+        yield emit({"type": "all_done", "results": results, "original_model": original["model"]})
 
     return StreamingResponse(stream(), media_type="text/event-stream")
 

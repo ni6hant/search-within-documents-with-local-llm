@@ -3,6 +3,7 @@ import { api, type Doc, type Message, type Citation } from '../api'
 
 const SLASH_COMMANDS = [
   { cmd: '/test', desc: 'Run sample-PDF evaluation with the current (or specified) model. Usage: /test [model]' },
+  { cmd: '/test all', desc: 'Test every model in LM Studio one at a time (unloads others first)' },
   { cmd: '/help', desc: 'List available slash commands' },
 ]
 
@@ -181,7 +182,22 @@ export function Chat({ selectedIds }: ChatProps) {
         setMessages((prev) => [...prev, { id: Date.now() + 1, role: 'assistant', content: `Available commands:\\n${help}`, status: 'Sent', citations: [] }])
         return
       }
-      if (asked.trim().toLowerCase().startsWith('/test')) {
+      if (asked.trim().toLowerCase() === '/test all') {
+        setTestProgress('Starting test across all models...')
+        const result = await api.testAll((evt: any) => {
+          if (evt.type === 'status') setTestProgress(evt.message)
+          else if (evt.type === 'model_start') setTestProgress(`[${evt.current}/${evt.total}] ${evt.model}: unloading others, loading...`)
+          else if (evt.type === 'model_ready') setTestProgress(`[${evt.current}/${evt.total}] ${evt.model}: ${evt.message}`)
+          else if (evt.type === 'progress') setTestProgress(`[${evt.current}/${evt.total}] ${evt.model} — ${evt.id}: ${evt.question}`)
+          else if (evt.type === 'model_done') setTestProgress(`[${evt.current}/${evt.total}] ${evt.model}: answer=${evt.result.answer_score} cite=${evt.result.citation_score} refusals=${evt.result.negative_refusals}/${evt.result.negative_total}`)
+          else if (evt.type === 'model_error') setTestProgress(`[${evt.current}/${evt.total}] ${evt.model}: ERROR ${evt.error}`)
+          else if (evt.type === 'all_done') setTestProgress('All models tested.')
+        }, controller.signal)
+        setTestProgress('')
+        const summary = `Tested ${result.results.length} models (restored to ${result.original_model}):\n\n` +
+          result.results.map((r: any) => r.error ? `${r.model}: ERROR ${r.error}` : `${r.model}: answer=${r.answer_score} (${r.answer_total}/${r.total}) cite=${r.citation_score} (${r.citation_total}/${r.total}) refusals=${r.negative_refusals}/${r.negative_total}`).join('\n')
+        setMessages((prev) => [...prev, { id: Date.now() + 1, role: 'assistant', content: summary, status: 'Sent', citations: [] }])
+      } else if (asked.trim().toLowerCase().startsWith('/test')) {
         const parts = asked.trim().split(/\s+/)
         const model = parts.length > 1 ? parts.slice(1).join(' ') : undefined
         setTestProgress('Starting test...')
