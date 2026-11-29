@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -370,7 +370,7 @@ def _ensure_sample_documents() -> list[int]:
 
 
 @app.post("/test/run")
-def run_test(payload: dict[str, Any] = Body(default_factory=dict)) -> dict[str, Any]:
+def run_test(payload: dict[str, Any] = Body(default_factory=dict)):
     model_override = (payload or {}).get("model")
     if model_override:
         client = LLMClient(
@@ -382,57 +382,74 @@ def run_test(payload: dict[str, Any] = Body(default_factory=dict)) -> dict[str, 
         client = llm
     service = AnswerService(client, settings.context_budget_chars)
 
-    sample_ids = _ensure_sample_documents()
-    ready_ids = [did for did in sample_ids if db.get_document(did) and db.get_document(did)["status"] == "Ready"]
+    def stream():
+        import json as _json
 
-    rows = []
-    answer_scores = []
-    citation_scores = []
-    for qid, question, keywords, expected_files in SEED_QUESTIONS:
-        evidence = retriever.retrieve(question, ready_ids if ready_ids else None)
-        result = service.answer(question, evidence)
-        files = {c["filename"] for c in result.citations}
-        answer_score = _score_answer_text(result.answer, keywords)
-        citation_score = 1.0 if any(f in files for f in expected_files) else (0.5 if files else 0.0)
-        answer_scores.append(answer_score)
-        citation_scores.append(citation_score)
-        rows.append({
-            "id": qid,
-            "question": question,
-            "answer": result.answer,
-            "answer_score": answer_score,
-            "citation_score": citation_score,
-            "evidence_chunks": len(evidence),
-            "cited_files": sorted(files),
-            "service_error": result.service_error,
-        })
+        def emit(obj):
+            return "data: " + _json.dumps(obj) + "\n\n"
 
-    refusals = []
-    for question in NEGATIVE_QUESTIONS:
-        evidence = retriever.retrieve(question, ready_ids if ready_ids else None)
-        result = service.answer(question, evidence)
-        refusals.append({
-            "question": question,
-            "evidence_chunks": len(evidence),
-            "refused": result.not_found or "could not find" in (result.answer or "").lower(),
-            "answer": result.answer,
-        })
+        yield emit({"type": "status", "message": "Preparing sample documents..."})
+        sample_ids = _ensure_sample_documents()
+        ready_ids = [did for did in sample_ids
+                     if db.get_document(did) and db.get_document(did)["status"] == "Ready"]
 
-    total_answer = round(sum(answer_scores) / len(answer_scores), 3) if answer_scores else 0.0
-    total_citation = round(sum(citation_scores) / len(citation_scores), 3) if citation_scores else 0.0
-    return {
-        "model": client.active()["model"] if hasattr(client, "active") else model_override or settings.lm_studio_model_id,
-        "provider": client.active()["provider"] if hasattr(client, "active") else "lm_studio",
-        "answer_score": total_answer,
-        "citation_score": total_citation,
-        "answer_total": sum(answer_scores),
-        "citation_total": sum(citation_scores),
-        "total": len(SEED_QUESTIONS),
-        "negative_refusals": sum(r["refused"] for r in refusals),
-        "negative_total": len(NEGATIVE_QUESTIONS),
-        "questions": rows,
-        "negatives": refusals,
-    }
+        rows = []
+        answer_scores = []
+        citation_scores = []
+        total_q = len(SEED_QUESTIONS)
+        for index, (qid, question, keywords, expected_files) in enumerate(SEED_QUESTIONS, start=1):
+            yield emit({
+                "type": "progress", "current": index, "total": total_q,
+                "id": qid, "question": question,
+            })
+            evidence = retriever.retrieve(question, ready_ids if ready_ids else None)
+            result = service.answer(question, evidence)
+            files = {c["filename"] for c in result.citations}
+            answer_score = _score_answer_text(result.answer, keywords)
+            citation_score = 1.0 if any(f in files for f in expected_files) else (0.5 if files else 0.0)
+            answer_scores.append(answer_score)
+            citation_scores.append(citation_score)
+            rows.append({
+                "id": qid, "question": question, "answer": result.answer,
+                "answer_score": answer_score, "citation_score": citation_score,
+                "evidence_chunks": len(evidence), "cited_files": sorted(files),
+                "service_error": result.service_error,
+            })
+            yield emit({
+                "type": "question_done", "id": qid, "answer_score": answer_score,
+                "citation_score": citation_score, "evidence_chunks": len(evidence),
+            })
+
+        refusals = []
+        for question in NEGATIVE_QUESTIONS:
+            evidence = retriever.retrieve(question, ready_ids if ready_ids else None)
+            result = service.answer(question, evidence)
+            refusals.append({
+                "question": question, "evidence_chunks": len(evidence),
+                "refused": result.not_found or "could not find" in (result.answer or "").lower(),
+                "answer": result.answer,
+            })
+
+        total_answer = round(sum(answer_scores) / len(answer_scores), 3) if answer_scores else 0.0
+        total_citation = round(sum(citation_scores) / len(citation_scores), 3) if citation_scores else 0.0
+        final = {
+            "type": "result",
+            "model": client.active()["model"] if hasattr(client, "active") else model_override or settings.lm_studio_model_id,
+            "provider": client.active()["provider"] if hasattr(client, "active") else "lm_studio",
+            "answer_score": total_answer,
+            "citation_score": total_citation,
+            "answer_total": sum(answer_scores),
+            "citation_total": sum(citation_scores),
+            "total": len(SEED_QUESTIONS),
+            "negative_refusals": sum(r["refused"] for r in refusals),
+            "negative_total": len(NEGATIVE_QUESTIONS),
+            "questions": rows,
+            "negatives": refusals,
+        }
+        yield emit(final)
+
+    return StreamingResponse(stream(), media_type="text/event-stream")
+
 
 
 frontend_dist = Path("frontend/dist")

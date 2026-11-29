@@ -77,14 +77,38 @@ export const api = {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ provider, model }),
   }),
-  testRun: (model?: string) => request<{
-    model: string; answer_score: number; citation_score: number; answer_total: number;
-    citation_total: number; total: number; negative_refusals: number; negative_total: number;
-    questions: Array<{ id: string; question: string; answer: string; answer_score: number; citation_score: number; evidence_chunks: number; cited_files: string[] }>;
-    negatives: Array<{ question: string; refused: boolean; answer: string }>;
-  }>('/test/run', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: model || null }),
-  }),
+  testRun: async (model?: string, onProgress?: (event: any) => void) => {
+    const response = await fetch(`${API}/test/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: model || null }),
+    })
+    if (!response.ok || !response.body) {
+      let detail = `HTTP ${response.status}`
+      try { detail = (await response.json()).detail || detail } catch { /* ignore */ }
+      throw new Error(detail)
+    }
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let final: any = null
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\\n')
+      buffer = lines.pop() || ''
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (!trimmed.startsWith('data:')) continue
+        try {
+          const event = JSON.parse(trimmed.slice(5).trim())
+          if (event.type === 'result') final = event
+          else onProgress?.(event)
+        } catch { /* ignore malformed */ }
+      }
+    }
+    if (!final) throw new Error('Test stream ended without a result')
+    return final
+  },
 }

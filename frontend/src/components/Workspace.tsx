@@ -139,6 +139,7 @@ export function Chat({ selectedIds }: ChatProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [detail, setDetail] = useState<Citation | null>(null)
+  const [testProgress, setTestProgress] = useState('')
   const bottom = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -179,9 +180,15 @@ export function Chat({ selectedIds }: ChatProps) {
       if (asked.trim().toLowerCase().startsWith('/test')) {
         const parts = asked.trim().split(/\s+/)
         const model = parts.length > 1 ? parts.slice(1).join(' ') : undefined
-        const result = await api.testRun(model)
+        setTestProgress('Starting test...')
+        const result = await api.testRun(model, (evt: any) => {
+          if (evt.type === 'status') setTestProgress(evt.message)
+          else if (evt.type === 'progress') setTestProgress(`Running ${evt.id} (${evt.current}/${evt.total}): ${evt.question}`)
+          else if (evt.type === 'question_done') setTestProgress(`Finished ${evt.id}: answer=${evt.answer_score} cite=${evt.citation_score}`)
+        })
+        setTestProgress('')
         const summary = `Model: ${result.model}\nAnswer score: ${result.answer_score} (${result.answer_total}/${result.total})\nCitation score: ${result.citation_score} (${result.citation_total}/${result.total})\nNegative refusals: ${result.negative_refusals}/${result.negative_total}\n\nPer question:\n` +
-          result.questions.map((q) => `${q.id}: answer=${q.answer_score} cite=${q.citation_score} hits=${q.evidence_chunks} files=${q.cited_files.join(',') || 'none'}`).join('\n')
+          result.questions.map((q: any) => `${q.id}: answer=${q.answer_score} cite=${q.citation_score} hits=${q.evidence_chunks} files=${q.cited_files.join(',') || 'none'}`).join('\n')
         setMessages((prev) => [...prev, { id: Date.now() + 1, role: 'assistant', content: summary, status: 'Sent', citations: [] }])
       } else {
         const result = await api.ask(chatId, asked, selectedIds)
@@ -235,6 +242,7 @@ export function Chat({ selectedIds }: ChatProps) {
           ))}
         </div>
       )}
+      {testProgress && <p className="muted" style={{ padding: '0.4rem 0' }}>⏳ {testProgress}</p>}
       <form onSubmit={send} className="ask-form">
         <input value={question} onChange={(e) => setQuestion(e.target.value)}
           placeholder="Ask a question about your PDFs… (type / for commands)" disabled={busy} />
