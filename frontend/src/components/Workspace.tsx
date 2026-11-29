@@ -90,7 +90,7 @@ export function Documents({ selected, onToggle, onSelectAll, onClear, refreshKey
             Deselect all
           </button>
           <button onClick={() => input.current?.click()} disabled={busy}>
-            {busy ? 'Uploading…' : 'Upload PDFs'}
+            {busy ? 'Uploading…' : 'Upload Documents'}
           </button>
         </div>
         <input ref={input} type="file" accept=".pdf,application/pdf" multiple hidden
