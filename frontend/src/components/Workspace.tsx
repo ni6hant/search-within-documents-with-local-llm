@@ -140,6 +140,8 @@ export function Chat({ selectedIds }: ChatProps) {
   const [error, setError] = useState('')
   const [detail, setDetail] = useState<Citation | null>(null)
   const [testProgress, setTestProgress] = useState('')
+  const abortRef = useRef<AbortController | null>(null)
+  const requestIdRef = useRef<string | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -169,6 +171,8 @@ export function Chat({ selectedIds }: ChatProps) {
     setBusy(true)
     setError('')
     const asked = question
+    const controller = new AbortController()
+    abortRef.current = controller
     setQuestion('')
     setMessages((prev) => [...prev, { id: Date.now(), role: 'user', content: asked, status: 'Sent', citations: [] }])
     try {
@@ -185,19 +189,30 @@ export function Chat({ selectedIds }: ChatProps) {
           if (evt.type === 'status') setTestProgress(evt.message)
           else if (evt.type === 'progress') setTestProgress(`Running ${evt.id} (${evt.current}/${evt.total}): ${evt.question}`)
           else if (evt.type === 'question_done') setTestProgress(`Finished ${evt.id}: answer=${evt.answer_score} cite=${evt.citation_score}`)
-        })
+        }, controller.signal)
         setTestProgress('')
         const summary = `Model: ${result.model}\nAnswer score: ${result.answer_score} (${result.answer_total}/${result.total})\nCitation score: ${result.citation_score} (${result.citation_total}/${result.total})\nNegative refusals: ${result.negative_refusals}/${result.negative_total}\n\nPer question:\n` +
           result.questions.map((q: any) => `${q.id}: answer=${q.answer_score} cite=${q.citation_score} hits=${q.evidence_chunks} files=${q.cited_files.join(',') || 'none'}`).join('\n')
         setMessages((prev) => [...prev, { id: Date.now() + 1, role: 'assistant', content: summary, status: 'Sent', citations: [] }])
       } else {
-        const result = await api.ask(chatId, asked, selectedIds)
-        setMessages(await api.messages(chatId).then((r) => r.messages))
-        if (result.service_error) setError(result.service_error)
+        const requestId = crypto.randomUUID()
+        requestIdRef.current = requestId
+        const result = await api.ask(chatId, asked, selectedIds, controller.signal, requestId)
+        if (result.cancelled) {
+          setMessages((prev) => [...prev, { id: Date.now() + 1, role: 'assistant', content: 'Stopped.', status: 'Sent', citations: [] }])
+        } else {
+          setMessages(await api.messages(chatId).then((r) => r.messages))
+          if (result.service_error) setError(result.service_error)
+        }
       }
-    } catch (e) {
-      setError(String(e))
+    } catch (e: any) {
+      if (e?.name === 'AbortError') {
+        setMessages((prev) => [...prev, { id: Date.now() + 1, role: 'assistant', content: 'Stopped.', status: 'Sent', citations: [] }])
+      } else {
+        setError(String(e))
+      }
     } finally {
+      abortRef.current = null
       setBusy(false)
     }
   }
@@ -247,6 +262,13 @@ export function Chat({ selectedIds }: ChatProps) {
         <input value={question} onChange={(e) => setQuestion(e.target.value)}
           placeholder="Ask a question about your PDFs… (type / for commands)" disabled={busy} />
         <button type="submit" disabled={busy}>{busy ? 'Thinking…' : 'Ask'}</button>
+        <button type="button" className="danger" disabled={!busy} onClick={() => {
+          const rid = requestIdRef.current
+          if (rid && chatId) api.cancelRequest(chatId, rid).catch(() => {})
+          abortRef.current?.abort()
+        }}>
+          Stop
+        </button>
       </form>
       {detail && (
         <div className="modal" onClick={() => setDetail(null)}>

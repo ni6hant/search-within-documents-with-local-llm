@@ -62,14 +62,16 @@ export const api = {
     body: JSON.stringify({ title: 'New chat' }),
   }),
   messages: (id: number) => request<{ messages: Message[] }>(`/chats/${id}`),
-  ask: (id: number, question: string, documentIds: number[]) => request<{
-    answer: string; citations: Citation[]; not_found: boolean; service_error: string | null
+  ask: (id: number, question: string, documentIds: number[], signal?: AbortSignal, requestId?: string) => request<{
+    answer: string; citations: Citation[]; not_found: boolean; service_error: string | null; cancelled?: boolean; request_id?: string
   }>(`/chats/${id}/ask`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question, document_ids: documentIds.length ? documentIds : null }),
+    body: JSON.stringify({ question, document_ids: documentIds.length ? documentIds : null, request_id: requestId }),
+    signal,
   }),
   deleteDocument: (id: number) => request<{ deleted: number }>(`/documents/${id}`, { method: 'DELETE' }),
+  cancelRequest: (chatId: number, requestId: string) => request<{ cancelled: boolean }>(`/chats/${chatId}/cancel/${requestId}`, { method: 'POST' }),
   llmProviders: () => request<{ providers: Array<{ provider: string; connected: boolean; models: string[]; error?: string }> }>('/api/llm/providers'),
   llmActive: () => request<{ active: { provider: string; model: string }; health: { connected: boolean; model_loaded: boolean } }>('/api/llm/active'),
   llmSelect: (provider: string, model: string) => request<{ active: { provider: string; model: string } }>('/api/llm/active', {
@@ -77,11 +79,12 @@ export const api = {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ provider, model }),
   }),
-  testRun: async (model?: string, onProgress?: (event: any) => void) => {
+  testRun: async (model?: string, onProgress?: (event: any) => void, signal?: AbortSignal) => {
     const response = await fetch(`${API}/test/run`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: model || null }),
+      signal,
     })
     if (!response.ok || !response.body) {
       let detail = `HTTP ${response.status}`

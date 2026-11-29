@@ -136,7 +136,7 @@ class LLMClient:
             logger.warning("Model discovery failed: %s", type(exc).__name__)
         return model_id
 
-    def complete(self, messages: list[dict[str, str]]) -> str:
+    def complete(self, messages: list[dict[str, str]], cancel_event=None) -> str:
         with self._lock:
             base_url = self.base_url
             model_id = self.discover_model_id()
@@ -147,17 +147,37 @@ class LLMClient:
             "max_tokens": self.max_tokens,
             "stream": False,
         }
-        with self._semaphore:
+
+        result: dict[str, Any] = {"response": None, "error": None}
+
+        def worker():
             try:
                 response = httpx.post(
                     f"{base_url}/chat/completions",
                     json=payload,
                     timeout=self.timeout_seconds,
                 )
-            except httpx.TimeoutException as exc:
+                result["response"] = response
+            except Exception as exc:  # noqa: BLE001
+                result["error"] = exc
+
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        while thread.is_alive():
+            if cancel_event is not None and cancel_event.is_set():
+                raise LLMClientError("cancelled by user")
+            thread.join(timeout=0.5)
+
+        if cancel_event is not None and cancel_event.is_set():
+            raise LLMClientError("cancelled by user")
+        if result["error"] is not None:
+            exc = result["error"]
+            if isinstance(exc, httpx.TimeoutException):
                 raise LLMClientError("LLM request timed out") from exc
-            except httpx.RequestError as exc:
+            if isinstance(exc, httpx.RequestError):
                 raise LLMClientError(f"LLM unavailable: {type(exc).__name__}") from exc
+            raise LLMClientError(f"LLM error: {type(exc).__name__}") from exc
+        response = result["response"]
         if response.status_code != 200:
             raise LLMClientError(f"LLM returned HTTP {response.status_code}")
         try:

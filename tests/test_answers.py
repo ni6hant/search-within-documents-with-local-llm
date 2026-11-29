@@ -9,7 +9,7 @@ class FakeClient:
         self.reply = reply
         self.messages = None
 
-    def complete(self, messages):
+    def complete(self, messages, cancel_event=None):
         self.messages = messages
         return self.reply
 
@@ -63,7 +63,7 @@ def test_model_refusal_is_preserved():
 
 def test_service_error_distinguished_from_no_evidence():
     class Broken:
-        def complete(self, messages):
+        def complete(self, messages, cancel_event=None):
             raise LLMClientError("offline")
 
     result = AnswerService(Broken()).answer("q", evidence())

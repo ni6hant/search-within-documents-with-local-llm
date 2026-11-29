@@ -51,16 +51,20 @@ class AnswerService:
         question: str,
         evidence: list[dict[str, Any]],
         history: list[dict[str, str]] | None = None,
+        cancel_event=None,
     ) -> AnswerResult:
         if not evidence:
             return AnswerResult(answer=NOT_FOUND, citations=[], not_found=True)
 
         prompt = self._build_prompt(question, evidence, history or [])
         try:
-            raw = self.client.complete([
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": prompt},
-            ])
+            raw = self.client.complete(
+                [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": prompt},
+                ],
+                cancel_event=cancel_event,
+            )
         except LLMClientError as exc:
             return AnswerResult(
                 answer="The local answer service is unavailable. Please retry.",

@@ -1,6 +1,8 @@
 """Local PDF Intelligence HTTP API (loopback only by default)."""
 
 import logging
+import threading
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -53,6 +55,7 @@ llm = LLMClient(
 )
 answer_service = AnswerService(llm, settings.context_budget_chars)
 worker = IndexingWorker(db, processor, settings.index_worker_count)
+ACTIVE_CANCELS: dict[str, threading.Event] = {}
 
 
 @asynccontextmanager
@@ -80,6 +83,7 @@ app.add_middleware(
 class AskRequest(BaseModel):
     question: str
     document_ids: list[int] | None = None
+    request_id: str | None = None
 
 
 class ChatCreate(BaseModel):
@@ -289,19 +293,42 @@ def ask(chat_id: int, payload: AskRequest) -> dict[str, Any]:
     ][-3:]
     retrieval_query = " ".join(prior_questions + [question])
 
-    evidence = retriever.retrieve(retrieval_query, payload.document_ids)
-    result = answer_service.answer(question, evidence, history)
+    request_id = payload.request_id or str(uuid.uuid4())
+    cancel_event = threading.Event()
+    ACTIVE_CANCELS[request_id] = cancel_event
 
-    db.insert_message(chat_id, "user", question)
-    db.insert_message(
-        chat_id, "assistant", result.answer,
-        status="Failed" if result.service_error else "Sent",
-        citations=result.citations,
-    )
+    cancelled = False
+    try:
+        evidence = retriever.retrieve(retrieval_query, payload.document_ids)
+        result = answer_service.answer(question, evidence, history, cancel_event=cancel_event)
+        if cancel_event.is_set() or (result.service_error and "cancelled" in result.service_error.lower()):
+            cancelled = True
+        if not cancelled:
+            db.insert_message(chat_id, "user", question)
+            db.insert_message(
+                chat_id, "assistant", result.answer,
+                status="Failed" if result.service_error else "Sent",
+                citations=result.citations,
+            )
+    finally:
+        ACTIVE_CANCELS.pop(request_id, None)
+
+    if cancelled:
+        return JSONResponse(content={"cancelled": True, "request_id": request_id})
 
     response = result.to_dict()
     response["evidence_count"] = len(evidence)
+    response["request_id"] = request_id
     return JSONResponse(content=response)
+
+
+@app.post("/chats/{chat_id}/cancel/{request_id}")
+def cancel_request(chat_id: int, request_id: str) -> dict[str, Any]:
+    event = ACTIVE_CANCELS.get(request_id)
+    if event is not None:
+        event.set()
+        return {"cancelled": True, "request_id": request_id}
+    return {"cancelled": False, "request_id": request_id, "detail": "request not active"}
 
 
 SEED_QUESTIONS = [
