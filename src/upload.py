@@ -105,7 +105,7 @@ async def stream_uploads(request: Request, max_files: int = 50) -> list[tuple[st
             is_file = "filename=" in disposition.lower()
 
             suffix = Path(filename).suffix if filename else ".bin"
-            if suffix.lower() not in (".pdf", ".docx"):
+            if suffix.lower() not in (".pdf", ".docx", ".xlsx"):
                 suffix = ".bin"
             handle = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
             path = Path(handle.name)

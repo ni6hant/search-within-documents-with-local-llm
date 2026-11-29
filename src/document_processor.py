@@ -14,6 +14,7 @@ from .database import Database
 from .embeddings import EmbeddingService
 from .docx_extractor import DocxExtractor
 from .pdf_extractor import EXTRACTOR_VERSION, PDFExtractor
+from .xlsx_extractor import XlsxExtractor
 
 logger = logging.getLogger(__name__)
 
@@ -29,23 +30,28 @@ class DocumentProcessor:
         embedder: EmbeddingService,
         settings: Settings,
         docx_extractor: DocxExtractor | None = None,
+        xlsx_extractor: XlsxExtractor | None = None,
     ):
         self.db = db
         self.extractor = extractor
         self.docx_extractor = docx_extractor or DocxExtractor()
+        self.xlsx_extractor = xlsx_extractor or XlsxExtractor()
         self.chunker = chunker
         self.embedder = embedder
         self.settings = settings
 
     def _extractor_for(self, path: Path):
-        if path.suffix.lower() == ".docx":
+        suffix = path.suffix.lower()
+        if suffix == ".docx":
             return self.docx_extractor
+        if suffix == ".xlsx":
+            return self.xlsx_extractor
         return self.extractor
 
     def validate(self, path: Path, original_name: str) -> tuple[bool, str | None]:
         suffix = Path(original_name).suffix.lower()
-        if suffix not in (".pdf", ".docx"):
-            return False, "Only PDF and DOCX files are supported (extension check)"
+        if suffix not in (".pdf", ".docx", ".xlsx"):
+            return False, "Only PDF, DOCX and XLSX files are supported (extension check)"
         if not path.exists() or not path.is_file():
             return False, "Uploaded file could not be read"
         size = path.stat().st_size
@@ -62,7 +68,9 @@ class DocumentProcessor:
                 return False, "PDF could not be parsed or contains no pages"
         else:
             if not extractor.is_valid(path):
-                return False, "Invalid DOCX: not a valid Word document"
+                if suffix == ".docx":
+                    return False, "Invalid DOCX: not a valid Word document"
+                return False, "Invalid XLSX: not a valid Excel workbook"
         return True, None
 
     @staticmethod
