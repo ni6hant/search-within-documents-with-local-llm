@@ -12,6 +12,7 @@ from .chunker import Chunker
 from .config import Settings
 from .database import Database
 from .embeddings import EmbeddingService
+from .docx_extractor import DocxExtractor
 from .pdf_extractor import EXTRACTOR_VERSION, PDFExtractor
 
 logger = logging.getLogger(__name__)
@@ -27,16 +28,24 @@ class DocumentProcessor:
         chunker: Chunker,
         embedder: EmbeddingService,
         settings: Settings,
+        docx_extractor: DocxExtractor | None = None,
     ):
         self.db = db
         self.extractor = extractor
+        self.docx_extractor = docx_extractor or DocxExtractor()
         self.chunker = chunker
         self.embedder = embedder
         self.settings = settings
 
+    def _extractor_for(self, path: Path):
+        if path.suffix.lower() == ".docx":
+            return self.docx_extractor
+        return self.extractor
+
     def validate(self, path: Path, original_name: str) -> tuple[bool, str | None]:
-        if Path(original_name).suffix.lower() != ".pdf":
-            return False, "Only PDF files are supported (extension check)"
+        suffix = Path(original_name).suffix.lower()
+        if suffix not in (".pdf", ".docx"):
+            return False, "Only PDF and DOCX files are supported (extension check)"
         if not path.exists() or not path.is_file():
             return False, "Uploaded file could not be read"
         size = path.stat().st_size
@@ -45,10 +54,15 @@ class DocumentProcessor:
         if self.settings.upload_max_file_size_bytes and size > self.settings.upload_max_file_size_bytes:
             limit = self.settings.upload_max_file_size_bytes // (1024 * 1024)
             return False, f"File is {size} bytes; limit is {limit} MiB"
-        if not self.extractor.is_pdf_valid(path):
-            return False, "Invalid PDF signature: file is not a PDF"
-        if self.extractor.get_page_count(path) == 0:
-            return False, "PDF could not be parsed or contains no pages"
+        extractor = self._extractor_for(path)
+        if suffix == ".pdf":
+            if not extractor.is_pdf_valid(path):
+                return False, "Invalid PDF signature: file is not a PDF"
+            if extractor.get_page_count(path) == 0:
+                return False, "PDF could not be parsed or contains no pages"
+        else:
+            if not extractor.is_valid(path):
+                return False, "Invalid DOCX: not a valid Word document"
         return True, None
 
     @staticmethod
@@ -76,7 +90,8 @@ class DocumentProcessor:
                 "error": "Already indexed (identical content hash)",
             }
 
-        safe_name = f"{uuid.uuid4().hex}.pdf"
+        suffix = Path(original_name).suffix.lower() or ".pdf"
+        safe_name = f"{uuid.uuid4().hex}{suffix}"
         stored = self.settings.data_dir / safe_name
         try:
             self.settings.data_dir.mkdir(parents=True, exist_ok=True)
@@ -142,7 +157,8 @@ class DocumentProcessor:
     def _index(
         self, document_id: int, stored_path: Path, original_name: str
     ) -> dict[str, Any]:
-        extraction = self.extractor.extract_document(stored_path)
+        extractor = self._extractor_for(stored_path)
+        extraction = extractor.extract_document(stored_path)
         if extraction.get("error_message"):
             return {"status": "Failed", "error": extraction["error_message"]}
         if extraction["is_encrypted"]:

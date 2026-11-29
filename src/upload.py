@@ -104,7 +104,10 @@ async def stream_uploads(request: Request, max_files: int = 50) -> list[tuple[st
                     filename = token.split("=", 1)[1].strip().strip('"')
             is_file = "filename=" in disposition.lower()
 
-            handle = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
+            suffix = Path(filename).suffix if filename else ".bin"
+            if suffix.lower() not in (".pdf", ".docx"):
+                suffix = ".bin"
+            handle = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
             path = Path(handle.name)
             created.append(path)
             try:

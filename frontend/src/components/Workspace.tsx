@@ -99,7 +99,7 @@ export function Documents({ selected, onToggle, onSelectAll, onClear, refreshKey
             {busy ? 'Uploading…' : 'Upload Documents'}
           </button>
         </div>
-        <input ref={input} type="file" accept=".pdf,application/pdf" multiple hidden
+        <input ref={input} type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden
           onChange={(e) => upload(e.target.files)} />
       </div>
       {error && <p className="error">{error}</p>}

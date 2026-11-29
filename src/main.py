@@ -166,10 +166,10 @@ async def upload_documents(request: Request) -> dict[str, Any]:
     for filename, path in uploads:
         try:
             suffix = Path(filename).suffix.lower()
-            if suffix != ".pdf":
+            if suffix not in (".pdf", ".docx"):
                 results.append({
                     "status": "Failed", "original_name": filename,
-                    "error": "Only PDF files are supported",
+                    "error": "Only PDF and DOCX files are supported",
                 })
                 continue
             result = processor.prepare(path, filename)

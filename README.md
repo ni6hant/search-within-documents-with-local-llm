@@ -6,7 +6,7 @@ A single-user, local-first Retrieval-Augmented Generation (RAG) application for 
 
 ## Project status
 
-Initial PDF-only release. Designed for one Windows laptop and reuses an existing LM Studio server for answer generation. OCR, DOCX, XLSX, cloud deployment, authentication, and multi-user support are explicitly deferred.
+PDF and DOCX release. Designed for one Windows laptop and reuses an existing LM Studio server for answer generation. OCR, XLSX, cloud deployment, authentication, and multi-user support are explicitly deferred. DOCX citations use page 1 (no physical pages).
 
 ## Problem
 
@@ -14,7 +14,7 @@ Finding precise information across several PDFs is time-consuming. The applicati
 
 ## Features
 
-- PDF-only multi-file upload (up to 50 per batch), each file independently validated and reported.
+- PDF and DOCX multi-file upload (up to 50 per batch), each file independently validated and reported. DOCX citations use page 1.
 - Configurable per-file size limit (disabled by default; set `UPLOAD_MAX_FILE_SIZE_BYTES` to enforce one), magic-byte/parseability checks, duplicate detection by SHA-256.
 - Background indexing with bounded concurrency; documents move `Processing` → `Ready`/`Failed`.
 - Page-aware chunking; every chunk carries document ID, original filename, physical page number and offsets.
@@ -27,7 +27,7 @@ Finding precise information across several PDFs is time-consuming. The applicati
 ## Explicitly deferred
 
 - OCR and scanned-PDF extraction. Scanned pages with no text are reported as unsupported, never silently indexed.
-- DOCX and XLSX.
+- XLSX (DOCX is now supported; DOCX citations use page 1 since DOCX has no physical pages).
 - Printed/roman-numeral page-label interpretation. Citations use 1-based physical PDF page numbers.
 - Image, chart, handwriting, and complex visual-table understanding.
 - Multi-user access, authentication, cloud hosting, remote access, collaboration.
