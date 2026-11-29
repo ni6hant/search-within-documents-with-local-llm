@@ -24,6 +24,9 @@ main { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.
 .doc-select { display: flex; gap: 0.5rem; align-items: center; }
 .doc-name { font-weight: 600; word-break: break-all; }
 .doc-meta { display: flex; gap: 0.6rem; align-items: center; margin: 0.4rem 0; font-size: 0.8rem; color: #4b5563; }
+.progress-wrap { position: relative; height: 18px; background: #f3f4f6; border-radius: 999px; overflow: hidden; margin: 0.4rem 0; }
+.progress-bar { height: 100%; background: linear-gradient(90deg, #2563eb, #60a5fa); transition: width 0.12s linear; }
+.progress-label { position: absolute; inset: 0; display: grid; place-items: center; font-size: 0.7rem; color: #1f2937; }
 .badge { border-radius: 999px; padding: 0.1rem 0.5rem; background: #f3f4f6; }
 .badge.ready { background: #dcfce7; color: #14532d; }
 .badge.failed { background: #fee2e2; color: #7f1d1d; }

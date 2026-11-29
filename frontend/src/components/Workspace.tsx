@@ -17,6 +17,8 @@ export function Documents({ selected, onToggle, refreshKey }: Props) {
   const [docs, setDocs] = useState<Doc[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [deletingId, setDeletingId] = useState<number | null>(null)
+  const [deleteProgress, setDeleteProgress] = useState(0)
   const input = useRef<HTMLInputElement>(null)
 
   const load = () => api.documents().then((r) => setDocs(r.documents)).catch((e) => setError(String(e)))
@@ -48,8 +50,23 @@ export function Documents({ selected, onToggle, refreshKey }: Props) {
 
   const remove = async (id: number) => {
     if (!window.confirm('Delete this document and all its indexed data?')) return
-    await api.deleteDocument(id)
-    await load()
+    setDeletingId(id)
+    setDeleteProgress(0)
+    const timer = window.setInterval(() => {
+      setDeleteProgress((p) => (p < 85 ? p + 7 : p))
+    }, 120)
+    try {
+      await api.deleteDocument(id)
+      setDeleteProgress(100)
+      await new Promise((r) => setTimeout(r, 250))
+      await load()
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      window.clearInterval(timer)
+      setDeletingId(null)
+      setDeleteProgress(0)
+    }
   }
 
   return (
@@ -78,7 +95,15 @@ export function Documents({ selected, onToggle, refreshKey }: Props) {
               <span>{doc.page_count} pages</span>
             </div>
             {doc.error_message && <p className="error small">{doc.error_message}</p>}
-            <button className="danger" onClick={() => remove(doc.id)}>Delete</button>
+            {deletingId === doc.id && (
+              <div className="progress-wrap">
+                <div className="progress-bar" style={{ width: `${deleteProgress}%` }} />
+                <span className="progress-label">Deleting… {deleteProgress}%</span>
+              </div>
+            )}
+            <button className="danger" onClick={() => remove(doc.id)} disabled={deletingId !== null}>
+              {deletingId === doc.id ? 'Deleting…' : 'Delete'}
+            </button>
           </li>
         ))}
       </ul>
