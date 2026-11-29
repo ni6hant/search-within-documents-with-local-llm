@@ -47,7 +47,13 @@ export function Documents({ selected, onToggle, onSelectAll, onClear, refreshKey
       const result = await api.upload(Array.from(files))
       const failed = result.results.filter((r) => r.status === 'Failed')
       if (failed.length) setError(failed.map((f) => `${f.original_name}: ${f.error}`).join('; '))
-      setDocs((await api.documents()).documents)
+      const fresh = (await api.documents()).documents
+      setDocs(fresh)
+      result.results.forEach((r) => {
+        if (r.status === 'Processing' && r.document_id && !selected.includes(r.document_id)) {
+          onToggle(r.document_id)
+        }
+      })
     } catch (e) {
       setError(String(e))
     } finally {
