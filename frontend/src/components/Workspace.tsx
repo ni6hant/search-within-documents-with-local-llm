@@ -59,6 +59,7 @@ export function Documents({ selected, onToggle, refreshKey }: Props) {
       await api.deleteDocument(id)
       setDeleteProgress(100)
       await new Promise((r) => setTimeout(r, 250))
+      if (selected.includes(id)) onToggle(id)
       await load()
     } catch (e) {
       setError(String(e))
