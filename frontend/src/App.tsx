@@ -30,6 +30,8 @@ export default function App() {
   const toggle = (id: number) => {
     setSelected((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])
   }
+  const selectAll = (ids: number[]) => setSelected(ids)
+  const clearSelection = () => setSelected([])
 
   return (
     <div className="app">
@@ -56,7 +58,7 @@ export default function App() {
         <button onClick={() => setRefreshKey((k) => k + 1)}>Refresh</button>
       </header>
       <main>
-        <Documents selected={selected} onToggle={toggle} refreshKey={refreshKey} />
+        <Documents selected={selected} onToggle={toggle} onSelectAll={selectAll} onClear={clearSelection} refreshKey={refreshKey} />
         <Chat selectedIds={selected} />
       </main>
     </div>

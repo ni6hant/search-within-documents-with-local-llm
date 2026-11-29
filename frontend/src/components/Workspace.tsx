@@ -10,10 +10,12 @@ function formatBytes(n: number): string {
 interface Props {
   selected: number[]
   onToggle: (id: number) => void
+  onSelectAll: (ids: number[]) => void
+  onClear: () => void
   refreshKey: number
 }
 
-export function Documents({ selected, onToggle, refreshKey }: Props) {
+export function Documents({ selected, onToggle, onSelectAll, onClear, refreshKey }: Props) {
   const [docs, setDocs] = useState<Doc[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -74,9 +76,17 @@ export function Documents({ selected, onToggle, refreshKey }: Props) {
     <section className="panel">
       <div className="panel-header">
         <h2>Documents</h2>
-        <button onClick={() => input.current?.click()} disabled={busy}>
-          {busy ? 'Uploading…' : 'Upload PDFs'}
-        </button>
+        <div style={{ display: 'flex', gap: '0.4rem' }}>
+          <button onClick={() => onSelectAll(docs.map((d) => d.id))} disabled={busy || docs.length === 0}>
+            Select all
+          </button>
+          <button onClick={onClear} disabled={busy || selected.length === 0}>
+            Deselect all
+          </button>
+          <button onClick={() => input.current?.click()} disabled={busy}>
+            {busy ? 'Uploading…' : 'Upload PDFs'}
+          </button>
+        </div>
         <input ref={input} type="file" accept=".pdf,application/pdf" multiple hidden
           onChange={(e) => upload(e.target.files)} />
       </div>
