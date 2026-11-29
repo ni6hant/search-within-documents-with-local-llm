@@ -37,6 +37,11 @@ main { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.
 .message.assistant { background: #f9fafb; }
 .message p { margin: 0.35rem 0; white-space: pre-wrap; font-size: 0.9rem; }
 .ask-form { display: flex; gap: 0.5rem; }
+.slash-menu { border: 1px solid #d1d5db; border-radius: 8px; background: white; margin-bottom: 0.5rem; overflow: hidden; }
+.slash-item { display: block; width: 100%; text-align: left; background: white; color: #1f2937; padding: 0.5rem 0.75rem; border: 0; border-bottom: 1px solid #f3f4f6; cursor: pointer; }
+.slash-item:hover { background: #eff6ff; }
+.slash-item strong { color: #2563eb; margin-right: 0.5rem; }
+.slash-item span { font-size: 0.8rem; color: #6b7280; }
 .ask-form input { flex: 1; padding: 0.6rem; border: 1px solid #d1d5db; border-radius: 8px; }
 select { padding: 0.45rem; border: 1px solid #d1d5db; border-radius: 6px; }
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: grid; place-items: center; }

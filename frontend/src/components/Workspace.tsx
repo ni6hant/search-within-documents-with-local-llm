@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { api, type Doc, type Message, type Citation } from '../api'
 
+const SLASH_COMMANDS = [
+  { cmd: '/test', desc: 'Run sample-PDF evaluation with the current (or specified) model. Usage: /test [model]' },
+  { cmd: '/help', desc: 'List available slash commands' },
+]
+
 function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
@@ -166,6 +171,11 @@ export function Chat({ selectedIds }: ChatProps) {
     setQuestion('')
     setMessages((prev) => [...prev, { id: Date.now(), role: 'user', content: asked, status: 'Sent', citations: [] }])
     try {
+      if (asked.trim().toLowerCase() === '/help') {
+        const help = SLASH_COMMANDS.map((c) => `${c.cmd} — ${c.desc}`).join('\\n')
+        setMessages((prev) => [...prev, { id: Date.now() + 1, role: 'assistant', content: `Available commands:\\n${help}`, status: 'Sent', citations: [] }])
+        return
+      }
       if (asked.trim().toLowerCase().startsWith('/test')) {
         const parts = asked.trim().split(/\s+/)
         const model = parts.length > 1 ? parts.slice(1).join(' ') : undefined
@@ -216,9 +226,18 @@ export function Chat({ selectedIds }: ChatProps) {
         <div ref={bottom} />
       </div>
       {error && <p className="error">{error}</p>}
+      {question.trim().startsWith('/') && (
+        <div className="slash-menu">
+          {SLASH_COMMANDS.filter((c) => c.cmd.startsWith(question.trim().split(/\s+/)[0])).map((c) => (
+            <button key={c.cmd} type="button" className="slash-item" onClick={() => setQuestion(c.cmd + ' ')}>
+              <strong>{c.cmd}</strong> <span>{c.desc}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <form onSubmit={send} className="ask-form">
         <input value={question} onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Ask a question about your PDFs…" disabled={busy} />
+          placeholder="Ask a question about your PDFs… (type / for commands)" disabled={busy} />
         <button type="submit" disabled={busy}>{busy ? 'Thinking…' : 'Ask'}</button>
       </form>
       {detail && (
