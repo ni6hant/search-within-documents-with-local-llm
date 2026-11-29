@@ -489,11 +489,14 @@ def _lms_available():
     return os.path.exists(LMS_PATH)
 
 
-def _run_lms(args, timeout=120):
+def _run_lms(args, timeout=120, stdin_input=None):
     try:
-        completed = subprocess.run(
-            [LMS_PATH] + args, capture_output=True, text=True, timeout=timeout,
-        )
+        kwargs = dict(capture_output=True, text=True, timeout=timeout)
+        if stdin_input is None:
+            kwargs["stdin"] = subprocess.DEVNULL
+        else:
+            kwargs["input"] = stdin_input
+        completed = subprocess.run([LMS_PATH] + args, **kwargs)
         return completed.returncode == 0, (completed.stdout + "\n" + completed.stderr).strip()
     except Exception as exc:
         return False, f"{type(exc).__name__}: {exc}"
@@ -552,9 +555,9 @@ def run_test_all():
                 "model": model_id, "message": f"Unloading all models, then loading {model_id}...",
             })
 
-            _run_lms(["unload", "--all", "-y"], timeout=120)
+            _run_lms(["unload", "--all"], timeout=120, stdin_input="y\n")
             _time.sleep(2)
-            ok, output = _run_lms(["load", model_id, "-y", "--auto"], timeout=MODEL_LOAD_TIMEOUT)
+            ok, output = _run_lms(["load", model_id, "-y"], timeout=MODEL_LOAD_TIMEOUT)
             if not ok:
                 yield emit({"type": "model_error", "model": model_id, "error": f"load failed: {output[:300]}"})
                 results.append({"model": model_id, "error": f"load failed: {output[:200]}", "answer_score": 0, "citation_score": 0, "negative_refusals": 0})
@@ -614,9 +617,9 @@ def run_test_all():
             yield emit({"type": "model_done", "result": summary})
 
         try:
-            _run_lms(["unload", "--all", "-y"], timeout=120)
+            _run_lms(["unload", "--all"], timeout=120, stdin_input="y\n")
             _time.sleep(2)
-            _run_lms(["load", original["model"], "-y", "--auto"], timeout=MODEL_LOAD_TIMEOUT)
+            _run_lms(["load", original["model"], "-y"], timeout=MODEL_LOAD_TIMEOUT)
             _wait_for_model(original["model"], timeout=90)
             llm.set_active(original["provider"], original["model"], original["base_url"])
         except Exception:

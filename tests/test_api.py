@@ -12,7 +12,7 @@ class FakeClient:
         self.reply = reply
         self._active = {"provider": "lm_studio", "model": "nvidia/nemotron-3-nano-4b", "base_url": "http://127.0.0.1:1234/v1"}
 
-    def complete(self, messages):
+    def complete(self, messages, cancel_event=None):
         return self.reply
 
     def health_check(self):
