@@ -67,7 +67,7 @@ class AnswerService:
             )
         except LLMClientError as exc:
             return AnswerResult(
-                answer="The local answer service is unavailable. Please retry.",
+                answer="LM Studio is not running or no model is loaded. Start LM Studio, load a model, then retry.",
                 citations=[],
                 service_error=str(exc),
             )

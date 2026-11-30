@@ -116,7 +116,7 @@ class LLMClient:
                 "connected": False,
                 "provider": provider,
                 "configured_model": model_id,
-                "error": f"{type(exc).__name__}: {exc}",
+                "error": "LM Studio is not running or no model is loaded. Start LM Studio, load a model, then retry.",
             }
 
     def discover_model_id(self) -> str:
@@ -175,7 +175,7 @@ class LLMClient:
             if isinstance(exc, httpx.TimeoutException):
                 raise LLMClientError("LLM request timed out") from exc
             if isinstance(exc, httpx.RequestError):
-                raise LLMClientError(f"LLM unavailable: {type(exc).__name__}") from exc
+                raise LLMClientError("LM Studio is not running or no model is loaded. Start LM Studio, load a model, then retry.") from exc
             raise LLMClientError(f"LLM error: {type(exc).__name__}") from exc
         response = result["response"]
         if response.status_code != 200:
