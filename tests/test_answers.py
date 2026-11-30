@@ -69,7 +69,7 @@ def test_service_error_distinguished_from_no_evidence():
     result = AnswerService(Broken()).answer("q", evidence())
     assert result.service_error == "offline"
     assert not result.not_found
-    assert "unavailable" in result.answer.lower()
+    assert "lm studio" in result.answer.lower()
 
 
 def test_history_included_but_not_treated_as_evidence():
